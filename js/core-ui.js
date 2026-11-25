@@ -10,10 +10,17 @@ let supervisorDirHandle = null;
 let cachedSupervisorDirHandle = null;
 let templatesDirHandle = null;
 let cachedTemplatesDirHandle = null;
+let backupsDirHandle = null;
+let cachedBackupsDirHandle = null;
+let teamRootDirHandle = null;
+let cachedTeamRootDirHandle = null;
 let availableTemplates = []; // [{ name, handle, lastModified }]
 let lastSavedWorkbookName = null;
 let autoReconnectEnabled = localStorage.getItem('trackerui_auto_reconnect') !== 'false';
 let autoReconnectGesturePending = false;
+let activeWorkbookTrackerConfig = {};
+let activeLedgerManifest = { ledgerId: '', ledgerName: '' };
+let startupDefaultViewApplied = false;
 
 let availableWorkbooks = []; // [{ name, handle, lastModified, sortWeight }]
 let workingFileHandle = null;
@@ -70,10 +77,20 @@ function loadSavedTrackerProfiles() {
           .map(p => ({
             id: p.id.trim(),
             name: String(p.name || 'Daily Tracker').trim() || 'Daily Tracker',
-            mirrorEnabled: p.mirrorEnabled !== false
+            mirrorEnabled: p.mirrorEnabled !== false,
+            jsonMirrorEnabled: p.jsonMirrorEnabled !== false,
+            ledgerId: typeof p.ledgerId === 'string' ? p.ledgerId.trim().toLowerCase() : '',
+            ledgerName: typeof p.ledgerName === 'string' ? p.ledgerName.trim() : ''
           }));
         if (!sanitized.some(p => p.id === DEFAULT_TRACKER_PROFILE_ID)) {
-          sanitized.unshift({ id: DEFAULT_TRACKER_PROFILE_ID, name: 'Daily Tracker', mirrorEnabled: true });
+          sanitized.unshift({
+            id: DEFAULT_TRACKER_PROFILE_ID,
+            name: 'Daily Tracker',
+            mirrorEnabled: true,
+            jsonMirrorEnabled: true,
+            ledgerId: '',
+            ledgerName: ''
+          });
         }
         return sanitized;
       }
@@ -81,7 +98,14 @@ function loadSavedTrackerProfiles() {
   } catch (e) {
     console.warn('Could not parse saved tracker profiles:', e);
   }
-  return [{ id: DEFAULT_TRACKER_PROFILE_ID, name: 'Daily Tracker', mirrorEnabled: true }];
+  return [{
+    id: DEFAULT_TRACKER_PROFILE_ID,
+    name: 'Daily Tracker',
+    mirrorEnabled: true,
+    jsonMirrorEnabled: true,
+    ledgerId: '',
+    ledgerName: ''
+  }];
 }
 
 let trackerProfiles = loadSavedTrackerProfiles();
@@ -630,8 +654,13 @@ const IDB_STORE = 'handles';
 const IDB_AGENT_KEY = 'agentFolderHandle';
 const IDB_SUPERVISOR_KEY = 'supervisorFolderHandle';
 const IDB_TEMPLATES_KEY = 'templatesFolderHandle';
+const IDB_BACKUPS_KEY = 'backupsFolderHandle';
+const IDB_TEAM_ROOT_KEY = 'teamRootFolderHandle';
 const IDB_LAST_WORKBOOK_KEY = 'lastActiveWorkbookName';
 const AUTO_RECONNECT_STORAGE_KEY = 'trackerui_auto_reconnect';
+const AGENT_IDENTITY_STORAGE_KEY = 'trackerui_agent_identity_v1';
+const BACKUP_HASHES_STORAGE_KEY = 'trackerui_backup_hashes_v1';
+const WORKBOOK_LAST_VERSION_STORAGE_KEY = 'trackerui_wb_last_version_v1';
 const HIDE_COMPLETED_STORAGE_KEY = 'trackerui_hide_completed_v1';
 const HIDE_UUID_KEY_STORAGE_KEY = 'trackerui_hide_uuid_key_v1';
 const THEME_STORAGE_KEY = 'trackerui_theme_mode'; // 'auto' | 'light' | 'dark'
@@ -639,6 +668,96 @@ const FONT_SCALE_STORAGE_KEY = 'trackerui_font_scale'; // '85' .. '125' (percent
 const FONT_SCALE_MIN = 85;
 const FONT_SCALE_MAX = 125;
 const FONT_SCALE_STEP = 5;
+
+const VALID_AGENT_ROLES = ['agent', 'supervisor', 'lead'];
+const VALID_DEFAULT_VIEWS = ['daily-tracker', 'master-rollup', 'view-only-inspector', 'first-scratch'];
+
+function getDefaultViewForRole(role) {
+  const cleanRole = String(role || 'agent').trim().toLowerCase();
+  if (cleanRole === 'supervisor') return 'master-rollup';
+  return 'daily-tracker';
+}
+
+function getAgentRoleDisplayLabel(role) {
+  const clean = String(role || 'agent').trim().toLowerCase();
+  if (clean === 'supervisor') return 'Supervisor';
+  if (clean === 'lead') return 'Team Lead';
+  return 'Agent';
+}
+
+function loadSavedAgentIdentity() {
+  let parsed = null;
+  try {
+    const raw = localStorage.getItem(AGENT_IDENTITY_STORAGE_KEY);
+    if (raw) {
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) parsed = obj;
+    }
+  } catch (_) { /* ignore */ }
+
+  const rawUuid = parsed && typeof parsed.agentUuid === 'string' ? parsed.agentUuid.trim().toLowerCase() : '';
+  const agentUuid = UUID_REGEX.test(rawUuid) ? rawUuid : generateTrackingGuid();
+  const agentName = parsed && typeof parsed.agentName === 'string'
+    ? parsed.agentName.replace(/\s+/g, ' ').trim()
+    : '';
+  const rawRole = parsed && typeof parsed.role === 'string' ? parsed.role.trim().toLowerCase() : 'agent';
+  const role = VALID_AGENT_ROLES.includes(rawRole) ? rawRole : 'agent';
+  const rawView = parsed && typeof parsed.defaultView === 'string' ? parsed.defaultView.trim().toLowerCase() : '';
+  const defaultView = VALID_DEFAULT_VIEWS.includes(rawView) ? rawView : getDefaultViewForRole(role);
+
+  const identity = { agentUuid, agentName, role, defaultView };
+  if (!parsed || !UUID_REGEX.test(rawUuid)) {
+    try {
+      localStorage.setItem(AGENT_IDENTITY_STORAGE_KEY, JSON.stringify(identity));
+    } catch (_) { /* ignore */ }
+  }
+  return identity;
+}
+
+let agentIdentity = loadSavedAgentIdentity();
+
+function syncAgentIdentityUI() {
+  const roleLbl = getAgentRoleDisplayLabel(agentIdentity.role);
+  if (typeof menuAgentRoleTag !== 'undefined' && menuAgentRoleTag) {
+    menuAgentRoleTag.textContent = roleLbl;
+  }
+  if (typeof menuAgentIdentityLabel !== 'undefined' && menuAgentIdentityLabel) {
+    menuAgentIdentityLabel.textContent = agentIdentity.agentName
+      ? `${agentIdentity.agentName} (${agentIdentity.agentUuid.slice(0, 8)}...)`
+      : `Set Agent Name & Identity (${agentIdentity.agentUuid.slice(0, 8)}...)`;
+  }
+  if (typeof agentIdentityRoleBadge !== 'undefined' && agentIdentityRoleBadge) {
+    agentIdentityRoleBadge.textContent = roleLbl;
+  }
+}
+
+function saveAgentIdentity(updates = {}, { persist = true } = {}) {
+  const nextUuidRaw = updates.agentUuid !== undefined ? String(updates.agentUuid || '').trim().toLowerCase() : agentIdentity.agentUuid;
+  const nextUuid = UUID_REGEX.test(nextUuidRaw) ? nextUuidRaw : (UUID_REGEX.test(agentIdentity.agentUuid) ? agentIdentity.agentUuid : generateTrackingGuid());
+  const nextName = updates.agentName !== undefined
+    ? String(updates.agentName || '').replace(/\s+/g, ' ').trim()
+    : agentIdentity.agentName;
+  const nextRoleRaw = updates.role !== undefined ? String(updates.role || 'agent').trim().toLowerCase() : agentIdentity.role;
+  const nextRole = VALID_AGENT_ROLES.includes(nextRoleRaw) ? nextRoleRaw : 'agent';
+  const nextViewRaw = updates.defaultView !== undefined ? String(updates.defaultView || '').trim().toLowerCase() : agentIdentity.defaultView;
+  const nextView = VALID_DEFAULT_VIEWS.includes(nextViewRaw) ? nextViewRaw : getDefaultViewForRole(nextRole);
+
+  agentIdentity = {
+    agentUuid: nextUuid,
+    agentName: nextName,
+    role: nextRole,
+    defaultView: nextView
+  };
+
+  if (persist) {
+    try {
+      localStorage.setItem(AGENT_IDENTITY_STORAGE_KEY, JSON.stringify(agentIdentity));
+    } catch (_) { /* ignore */ }
+  }
+  syncAgentIdentityUI();
+  updateStatusBarTelemetry();
+  return agentIdentity;
+}
 
 let hideCompletedRequests = localStorage.getItem(HIDE_COMPLETED_STORAGE_KEY) === 'true';
 let hideUuidKey = localStorage.getItem(HIDE_UUID_KEY_STORAGE_KEY) === 'true';
@@ -718,12 +837,21 @@ const btnResetSupervisorDir = document.getElementById('btnResetSupervisorDir');
 const btnTemplatesDir = document.getElementById('btnTemplatesDir');
 const templatesDirLabel = document.getElementById('templatesDirLabel');
 const btnResetTemplatesDir = document.getElementById('btnResetTemplatesDir');
+const btnScaffoldTeamRoot = document.getElementById('btnScaffoldTeamRoot');
+const btnOpenAgentIdentity = document.getElementById('btnOpenAgentIdentity');
+const menuAgentIdentityLabel = document.getElementById('menuAgentIdentityLabel');
+const menuAgentRoleTag = document.getElementById('menuAgentRoleTag');
 const menuOpenViewOnly = document.getElementById('menuOpenViewOnly');
 const menuOpenMasterRollup = document.getElementById('menuOpenMasterRollup');
+const menuOpenSharedQueue = document.getElementById('menuOpenSharedQueue');
+const btnOpenSharedQueue = document.getElementById('btnOpenSharedQueue');
+const sharedQueueCountBadge = document.getElementById('sharedQueueCountBadge');
 const chkEnableMirrorCopy = document.getElementById('chkEnableMirrorCopy');
+const chkEnableJsonMirrorCopy = document.getElementById('chkEnableJsonMirrorCopy');
 const chkAutoReconnect = document.getElementById('chkAutoReconnect');
 const btnNewWorkbook = document.getElementById('btnNewWorkbook');
 const btnRepairSchema = document.getElementById('btnRepairSchema');
+const btnOpenBackupRestore = document.getElementById('btnOpenBackupRestore');
 const btnOpenSchemaMapper = document.getElementById('btnOpenSchemaMapper');
 const menuAddTrackerProfile = document.getElementById('menuAddTrackerProfile');
 const menuRenameTrackerProfile = document.getElementById('menuRenameTrackerProfile');
@@ -737,6 +865,8 @@ const btnDeleteTab = document.getElementById('btnDeleteTab');
 const btnDeleteMode = document.getElementById('btnDeleteMode');
 const deleteModeLabel = document.getElementById('deleteModeLabel');
 const btnResetTableColWidths = document.getElementById('btnResetTableColWidths');
+const btnExportCurrentViewCsv = document.getElementById('btnExportCurrentViewCsv');
+const btnRestoreBrowserState = document.getElementById('btnRestoreBrowserState');
 const btnExportConfigJson = document.getElementById('btnExportConfigJson');
 const btnImportConfigJson = document.getElementById('btnImportConfigJson');
 const configJsonFileInput = document.getElementById('configJsonFileInput');
@@ -1192,6 +1322,30 @@ const masterRollupBody = document.getElementById('masterRollupBody');
 const btnRefreshMasterRollup = document.getElementById('btnRefreshMasterRollup');
 const btnCloseMasterRollup = document.getElementById('btnCloseMasterRollup');
 
+// Agent Identity Modal & Backup Restore Modal DOM Elements (v1.20.0)
+const agentIdentityModal = document.getElementById('agentIdentityModal');
+const agentIdentityRoleBadge = document.getElementById('agentIdentityRoleBadge');
+const agentIdentityForm = document.getElementById('agentIdentityForm');
+const agentIdentityNameInput = document.getElementById('agentIdentityNameInput');
+const agentIdentityUuidInput = document.getElementById('agentIdentityUuidInput');
+const btnCopyAgentUuid = document.getElementById('btnCopyAgentUuid');
+const btnRegenerateAgentUuid = document.getElementById('btnRegenerateAgentUuid');
+const agentIdentityRoleSelect = document.getElementById('agentIdentityRoleSelect');
+const agentIdentityDefaultViewSelect = document.getElementById('agentIdentityDefaultViewSelect');
+const btnCloseAgentIdentity = document.getElementById('btnCloseAgentIdentity');
+
+const backupRestoreModal = document.getElementById('backupRestoreModal');
+const backupRestoreSubtitle = document.getElementById('backupRestoreSubtitle');
+const backupFolderBadge = document.getElementById('backupFolderBadge');
+const btnCaptureManualBackup = document.getElementById('btnCaptureManualBackup');
+const chkBackupShowAllWorkbooks = document.getElementById('chkBackupShowAllWorkbooks');
+const backupListStatsText = document.getElementById('backupListStatsText');
+const backupRestoreTableBody = document.getElementById('backupRestoreTableBody');
+const btnRefreshBackupList = document.getElementById('btnRefreshBackupList');
+const btnCloseBackupRestore = document.getElementById('btnCloseBackupRestore');
+
+syncAgentIdentityUI();
+
 // --- IN-APP POPUP DIALOG ENGINE (Replaces native alert / confirm / prompt) ---
 let activeDialogResolver = null;
 let activeDialogMode = 'alert'; // 'alert' | 'confirm' | 'prompt'
@@ -1404,6 +1558,14 @@ document.addEventListener('keydown', (e) => {
     }
     if (masterRollupModal && masterRollupModal.classList.contains('open')) {
       masterRollupModal.classList.remove('open');
+      return;
+    }
+    if (agentIdentityModal && agentIdentityModal.classList.contains('open')) {
+      agentIdentityModal.classList.remove('open');
+      return;
+    }
+    if (backupRestoreModal && backupRestoreModal.classList.contains('open')) {
+      backupRestoreModal.classList.remove('open');
       return;
     }
     if (manualImageLightbox && manualImageLightbox.style.display !== 'none') {
@@ -1753,16 +1915,19 @@ function updateStatusBarTelemetry() {
   const profilePrefix = trackerProfiles.length > 1 && activeProfile
     ? `[${activeProfile.name}] `
     : '';
+  const agentPrefix = (agentIdentity && agentIdentity.agentName)
+    ? `${agentIdentity.agentName} • `
+    : '';
   const mirrorEnabled = activeProfile ? activeProfile.mirrorEnabled !== false : true;
 
   if (statusFolderInfo) {
     if (!parentDirHandle) {
-      statusFolderInfo.textContent = `${profilePrefix}Folder: Not connected`;
+      statusFolderInfo.textContent = `${agentPrefix}${profilePrefix}Folder: Not connected`;
     } else {
       const supName = !mirrorEnabled
         ? 'Off'
         : (supervisorDirHandle ? supervisorDirHandle.name : 'Same as Agent');
-      statusFolderInfo.textContent = `${profilePrefix}Agent: ${parentDirHandle.name} • Mirror: ${supName}`;
+      statusFolderInfo.textContent = `${agentPrefix}${profilePrefix}Agent: ${parentDirHandle.name} • Mirror: ${supName}`;
     }
   }
 
@@ -1874,7 +2039,7 @@ if (typeof document !== 'undefined') {
 }
 
 // --- 9. APP VERSION, MULTI-TAB INSTANCE LOCKING, CHROME CHECK & PWA SERVICE WORKER ---
-const APP_VERSION = 'v1.19.10';
+const APP_VERSION = 'v1.21.0';
 
 function syncAppVersionDOM() {
   if (typeof document === 'undefined') return;

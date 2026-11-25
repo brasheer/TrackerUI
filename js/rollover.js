@@ -991,6 +991,10 @@ rolloverForm.addEventListener('submit', async (e) => {
   try {
     await loadWorkbookFromDisk(sheetSelect.value);
 
+    if (typeof createWorkbookBackupSnapshot === 'function' && workingFileHandle) {
+      await createWorkbookBackupSnapshot('pre-rollover', { fileName: workingFileHandle.name, silent: true });
+    }
+
     const plan = computeRolloverAnalysis(targetTabName, includeFuture, selectedSourceMode);
     if (!plan.valid) return;
 

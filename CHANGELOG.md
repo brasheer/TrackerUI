@@ -8,7 +8,42 @@ This document records the version release history, major feature rollouts, bug f
 
 ## Version Release History
 
-### `v1.19.10` (Current — `meerkat`)
+### `v1.21.0` (Current — `meerkat`)
+- **🔗 Explicit `ledgerId` Binding & Shared Contract (`CONTRACT.md`, `index.html`, `js/core-ui.js`, `js/workbook-io.js`)**:
+  - Added [`CONTRACT.md`](CONTRACT.md) defining the canonical `v1` schemas (`trackerui.ledger.v1`, `trackerui.mirror.v1`, `trackerui.queue.item.v1`, `trackerui.queue.claim.v1`, `ledgerui.overlay.v1`, `trackerui.state.v1`) and strict per-writer ownership boundaries across `_Config/`, `_ViewOnly_JSON/`, `_SharedQueue/`, `_Ledger/`, `_State/`, and reserved `_Inbox/`.
+  - Auto-generates and reads `_Config/ledger-manifest.json` (`ensureOrReadLedgerManifest`) during Team Root scaffolding and folder connection, binding active tracker profiles, `.json` workspace configs, and hidden `TrackerConfig` workbook sheets explicitly by `ledgerId` (UUIDv4).
+- **📄 Lock-Free Per-Agent, Per-Workbook JSON View-Only Mirrors (`_ViewOnly_JSON/`, `js/workbook-io.js`, `index.html`)**:
+  - Added `writeJsonViewOnlyMirror()` to automatically write `_ViewOnly_JSON/mirror_<agentUuid>__<workbookSlug>.json` (`trackerui.mirror.v1`) on every save when enabled (`#chkEnableJsonMirrorCopy`, ON by default alongside the legacy `#chkEnableMirrorCopy` `(VIEW ONLY).xlsx` migration toggle).
+  - Extracts normalized, deduplicated `records[]` directly from the live `workbook` (including aggregated chronological notes, `carryCount`, overdue metrics, `lastAccessedAt`, `customValues`, future-ready `parentTrackingUuid`/`masterTicketNumber`/`subTicketNumbers` fields, and compact per-day `timeline[]`).
+- **🔄 Automated Chrome-Wipe `_State/` Snapshots & Plain-English Auto-Hydration (`js/workbook-io.js`, `index.html`)**:
+  - Automatically snapshots `localStorage` settings and agent identity into `Agents/<AgentName>/_State/state_<agentUuid>.json` (`trackerui.state.v1`) on saves and Team Root setup (`writeAgentPrivateStateSnapshot` / `scheduleAgentPrivateStateSnapshot`).
+  - Added automatic wipe-recovery detection (`checkAndOfferBrowserWipeStateRestore`) on folder connect/reconnect: when a cleared browser or new computer is detected, TrackerUI offers a calm, plain-English **Restore My Settings** prompt (plus manual **`Restore Settings from _State/...`** in **⚙️ Tools & Setup ▾**).
+- **📥 Conflict-Free Shared Request Queue (`_SharedQueue/`) & Quick CSV Export (`index.html`, `css/styles.css`, `js/workbook-io.js`)**:
+  - Added **`📥 Queue`** (`#btnOpenSharedQueue` / `#menuOpenSharedQueue`) and `#sharedQueueModal` to scan `_SharedQueue/items/*.json` and `_SharedQueue/claims/*.json`, post unassigned tickets, claim tickets directly into the active `MM-DD-YYYY` tab with deterministic tiebreaking (earliest `claimedAt`, lowest `agentUuid`), and release claims.
+  - Added **`Export Current View (.csv)`** (`#btnExportCurrentViewCsv`) in **⚙️ Tools & Setup ▾** exporting the active Standard or Custom Department view as RFC-4180 UTF-8 BOM `.csv`.
+- **🛡️ Team Root Pre-Flight Guard & OpenXML `<extLst>` Namespace Fix (`js/workbook-io.js`)**:
+  - Added read-only pre-flight folder validation to `scaffoldTeamRootDirectoryInteractive()` preventing accidental nesting inside `Agents/`, reserved `_` subfolders, or individual agent folders, with a pre-creation summary confirmation.
+  - Added `ensureExtLstNamespaces()` in `repairSavedXlsxArchive()` / `expandValidationSqrefRanges()` to guarantee `xmlns:x14` and `xmlns:xm` stay bound inside `<extLst>` data validation blocks across ExcelJS re-saves.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v59'` in [`sw.js`](sw.js) and synced `?v=1.21.0` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.20.0` (`meerkat`)
+- **🛡️ Queue #1 — Rolling Daily, Pre-Version & Pre-Action Workbook Backups (`_Backups/`, `index.html`, `css/styles.css`, `js/core-ui.js`, `js/workbook-io.js`, `js/tracker-table.js`, `js/rollover.js`)**:
+  - Automatically maintains a bounded rolling `.xlsx` backup ring buffer inside `_Backups/` (excluded from working file, template, and Master Rollup scans):
+    - **Daily Snapshots (`__backup__daily_YYYY-MM-DD.xlsx`)**: Uses `SHA-256` content hashing (`crypto.subtle.digest`) to skip unchanged files and retains up to **7** daily snapshots per workbook.
+    - **App-Version-Upgrade Guard (`__backup__pre-version_*.xlsx`)**: Automatically saves a recovery snapshot of the previous on-disk workbook before the first write after an `APP_VERSION` upgrade (retaining up to **3**).
+    - **Pre-Destructive-Action Slots (`__backup__pre-rollover_*`, `pre-delete_*`, `pre-tab-delete_*`, `pre-restore_*`)**: Automatically captures safety copies before Smart Rollover, Batch Delete, Day Tab deletion, and Backup Restoration (3-slot ring buffer per action type).
+  - Added the **Workbook Backups & Restore (`#backupRestoreModal`)** modal in **⚙️ Tools & Setup ▾** with 1-click **📸 Snapshot Now**, **⏪ Restore**, and **⬇️ Download**.
+- **🆔 Queue #2 — Agent Identity Schema (`agentName`, `agentUuid`, `role`, `defaultView`) & Hidden `TrackerConfig` Sheet (`index.html`, `css/styles.css`, `js/core-ui.js`, `js/workbook-io.js`)**:
+  - Added **Agent Identity & Startup Default View (`#agentIdentityModal`)** in **⚙️ Tools & Setup ▾** for managing **Agent Name**, persistent immutable **Agent UUIDv4**, optional non-restrictive **Role** (`Agent`, `Supervisor`, `Team Lead`), and **Startup Default View** (`Daily Tracker`, `Master Rollup`, `View-Only Inspector`, or `First Scratch Sheet`), automatically suggesting `Master Rollup` when `Supervisor` is selected without adding permission locks.
+  - Added automatic bidirectional read/write synchronization with a hidden **`TrackerConfig`** worksheet (`ws.state = 'hidden'`) inside each `.xlsx` workbook (`readTrackerConfigSheetFromWorkbook()` / `syncTrackerConfigSheetBeforeSave()`) carrying agent identity, app/schema versions, active column overrides, form layouts, and column widths alongside the workbook.
+- **📂 Queue #3 — Team Root Directory Auto-Scaffolding & Startup `.json` Config (`index.html`, `js/core-ui.js`, `js/workbook-io.js`)**:
+  - Added **Auto-Scaffold Team Root Folder...** (`#btnScaffoldTeamRoot`) in **⚙️ Tools & Setup ▾** to create the portable OneDrive/SharePoint directory tree (`_Config/`, `_Templates/`, `_ViewOnly_JSON/`, `_SharedQueue/`, and `Agents/<AgentName>/{_Backups/, _State/}`), bind handles in `IndexedDB`, and write `_Config/trackerui-config.json`.
+  - Extended `.json` workspace config export/import (`TrackerUI_WorkspaceConfig_v2`) with `agentIdentity` and `directoryDescriptors`, and added non-destructive startup checks (`checkAndLoadStartupWorkspaceConfigJson()`) on folder connect/reconnect.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v56'` in [`sw.js`](sw.js) and synced `?v=1.20.0` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.19.10` (`meerkat`)
 - **🟠 Orange Pulsing PWA Update Alert (`index.html`, `css/styles.css`, `js/core-ui.js`)**:
   - Updated `#pwaUpdateBanner`, `#appVersionTag`, `#btnToolsMenu`, and `#btnCheckForUpdates` so when a background PWA update is waiting, the header version badge switches to a friendly **orange pulsing pill** (`v1.19.10 • Update Ready`, `@keyframes updateOrangePulse`) alongside an orange pulsing **Reload Now** banner and Tools dot—making updates hard to miss without looking like a red error alert (and keeping the header badge pulsing even if the user clicks *Later* on the banner).
 - **🔍 1-Click Copyable UUIDv4 Tracking IDs (`js/tracker-table.js`, `js/request-editors.js`, `css/styles.css`)**:

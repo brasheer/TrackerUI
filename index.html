@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TrackerUI v1.19.10</title>
+  <title>TrackerUI v1.21.0</title>
 
   <!-- PWA Meta & Manifest -->
   <meta name="theme-color" id="metaThemeColor" content="#0f172a">
@@ -18,7 +18,7 @@
 
   <!-- ExcelJS preserves cell styles, column widths, and hidden columns -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-  <link rel="stylesheet" href="css/styles.css?v=1.19.10">
+  <link rel="stylesheet" href="css/styles.css?v=1.21.0">
 </head>
 <body>
 
@@ -32,7 +32,7 @@
         </svg>
       </div>
       <h1>TrackerUI</h1>
-      <span class="version-tag" id="appVersionTag" data-app-version title="TrackerUI v1.19.10 — Click to check for updates &amp; refresh app cache">v1.19.10</span>
+      <span class="version-tag" id="appVersionTag" data-app-version title="TrackerUI v1.21.0 — Click to check for updates &amp; refresh app cache">v1.21.0</span>
     </div>
 
     <div class="header-actions">
@@ -176,6 +176,24 @@
             </div>
           </div>
 
+          <!-- 1b. Agent Identity & Startup View -->
+          <div class="menu-section">
+            <div class="menu-section-header-row">
+              <span class="menu-section-title">Agent Identity &amp; Startup View</span>
+              <span id="menuAgentRoleTag" class="menu-meta-hint">Agent</span>
+            </div>
+            <button type="button" id="btnOpenAgentIdentity" class="menu-item" title="Configure your Agent Name, UUIDv4, optional Role &amp; Startup Default View (synced to hidden TrackerConfig sheet)">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="10" cy="6.5" r="3"></circle>
+                  <path d="M4.5 16.5a5.5 5.5 0 0 1 11 0"></path>
+                </svg>
+                <span id="menuAgentIdentityLabel">Set Agent Name &amp; Identity...</span>
+              </span>
+              <span class="menu-item-tag">ID</span>
+            </button>
+          </div>
+
           <!-- 2. Directories & View-Only Mirror -->
           <div class="menu-section">
             <div class="menu-section-title">Directories &amp; Mirroring</div>
@@ -222,6 +240,17 @@
                 Reset
               </button>
             </div>
+            <button type="button" id="btnScaffoldTeamRoot" class="menu-item" title="Select a Team Root folder (OneDrive / SharePoint) to auto-create _Config, _Templates, _ViewOnly_JSON, _SharedQueue, and Agents/&lt;YourName&gt;/_Backups">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h3.5l1.3 1.5H16A1.5 1.5 0 0 1 17.5 7v7.5A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z"></path>
+                  <line x1="10" y1="8.5" x2="10" y2="13"></line>
+                  <line x1="7.8" y1="10.75" x2="12.2" y2="10.75"></line>
+                </svg>
+                <span>Auto-Scaffold Team Root Folder...</span>
+              </span>
+              <span class="menu-item-tag">Setup</span>
+            </button>
 
             <button type="button" id="menuOpenViewOnly" class="menu-item menu-item-highlight" disabled title="Inspect or download the Supervisor (VIEW ONLY).xlsx mirror workbook">
               <span class="menu-item-left">
@@ -246,9 +275,25 @@
               <span class="menu-item-tag">Rollup</span>
             </button>
 
-            <label class="menu-checkbox-item" title="Enable or disable writing the <Workbook> (VIEW ONLY).xlsx mirror copy for this tracker tab">
+            <button type="button" id="menuOpenSharedQueue" class="menu-item" disabled title="View, post, and claim unassigned requests in the conflict-free _SharedQueue/ folder">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.5 5.5h13v8.5a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 14V5.5Z"></path>
+                  <path d="M3.5 11.5h3.8l1.2 1.8h3l1.2-1.8h3.8"></path>
+                </svg>
+                <span>Shared Request Queue...</span>
+              </span>
+              <span class="menu-item-tag">_SharedQueue</span>
+            </button>
+
+            <label class="menu-checkbox-item" title="Write fast, lock-free JSON view-only mirrors into _ViewOnly_JSON/ for LedgerUI">
+              <input type="checkbox" id="chkEnableJsonMirrorCopy" checked>
+              <span>Write JSON Mirror (_ViewOnly_JSON/)</span>
+            </label>
+
+            <label class="menu-checkbox-item" title="Enable or disable writing the legacy &lt;Workbook&gt; (VIEW ONLY).xlsx mirror copy for this tracker tab">
               <input type="checkbox" id="chkEnableMirrorCopy" checked>
-              <span>Write (VIEW ONLY).xlsx Mirror Copy</span>
+              <span>Write Legacy (VIEW ONLY).xlsx Mirror</span>
             </label>
 
             <label class="menu-checkbox-item" title="Automatically reconnect saved directories when opening TrackerUI">
@@ -281,6 +326,16 @@
                 </svg>
                 <span>Bootstrap / Repair Workbook Schema</span>
               </span>
+            </button>
+            <button type="button" id="btnOpenBackupRestore" class="menu-item" disabled title="View, capture, download, or restore rolling daily, pre-version, and pre-action backups from _Backups/">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 2.5 4 5v4.8c0 3.7 2.5 6.9 6 7.7 3.5-.8 6-4 6-7.7V5l-6-2.5Z"></path>
+                  <polyline points="7.5 10.2 9.4 12.1 12.8 8.3"></polyline>
+                </svg>
+                <span>Workbook Backups &amp; Restore...</span>
+              </span>
+              <span class="menu-item-tag">_Backups</span>
             </button>
             <button type="button" id="btnOpenSchemaMapper" class="menu-item" disabled title="Inspect or customize dynamic column mappings (Primary Title, Status, Notes, Ticket #) for custom department trackers">
               <span class="menu-item-left">
@@ -393,6 +448,27 @@
                 <span>Reset Table Column Widths</span>
               </span>
             </button>
+            <button type="button" id="btnExportCurrentViewCsv" class="menu-item" disabled title="Export the currently filtered Daily Tracker view as a clean UTF-8 .csv file">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 3v9.5"></path>
+                  <polyline points="6.5 9 10 12.5 13.5 9"></polyline>
+                  <path d="M3.5 14v2A1.5 1.5 0 0 0 5 17.5h10a1.5 1.5 0 0 0 1.5-1.5v-2"></path>
+                </svg>
+                <span>Export Current View (.csv)</span>
+              </span>
+              <span class="menu-item-tag">CSV</span>
+            </button>
+            <button type="button" id="btnRestoreBrowserState" class="menu-item" disabled title="Restore your personal settings, column layout, and preferences from _State/state_&lt;agentUuid&gt;.json">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.5 10a6.5 6.5 0 1 1 1.9 4.6"></path>
+                  <polyline points="3.5 16.2 3.5 12.8 6.9 12.8"></polyline>
+                </svg>
+                <span>Restore Settings from _State/...</span>
+              </span>
+              <span class="menu-item-tag">_State</span>
+            </button>
             <button type="button" id="btnExportConfigJson" class="menu-item" title="Export tracker profiles, custom column mappings, and preferences to a .json file">
               <span class="menu-item-left">
                 <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -432,7 +508,7 @@
                 </svg>
                 <span>Check for Updates &amp; Clear Cache</span>
               </span>
-              <span class="menu-item-meta" data-app-version>v1.19.10</span>
+              <span class="menu-item-meta" data-app-version>v1.20.0</span>
             </button>
           </div>
         </div>
@@ -521,6 +597,10 @@
   <div class="controls">
     <button type="button" id="btnNewEntry" class="btn-primary btn-new-request-bar" style="display:none;" title="Prepare a new support request in the bottom editor (or double-click Edit for popup)">
       <span class="plus-icon">＋</span> New Request
+    </button>
+
+    <button type="button" id="btnOpenSharedQueue" class="btn-dock-secondary btn-shared-queue-bar" style="display:none;" title="Open the Shared Request Queue (_SharedQueue/) to view, post, or claim team tickets">
+      📥 Queue <span id="sharedQueueCountBadge" class="queue-count-badge" style="display:none;">0</span>
     </button>
 
     <div id="pasteRowsToolbarGroup" class="paste-rows-toolbar-group" style="display:none;">
@@ -1681,6 +1761,203 @@
     </div>
   </div>
 
+  <!-- Agent Identity, Role & Startup Default View Modal (Queue #2) -->
+  <div id="agentIdentityModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h3>Agent Identity &amp; Startup Default View</h3>
+          <div class="modal-subtitle">Stored in browser storage, .json config &amp; each workbook's hidden TrackerConfig sheet</div>
+        </div>
+        <span id="agentIdentityRoleBadge" class="badge badge-progress">Agent</span>
+      </div>
+      <form id="agentIdentityForm">
+        <div class="form-group">
+          <label for="agentIdentityNameInput">Agent Name</label>
+          <input type="text" id="agentIdentityNameInput" placeholder="e.g., Jane Doe (used for Agents/<Name>/ folder &amp; workbook ownership)" autocomplete="off">
+        </div>
+        <div class="form-group" style="margin-top:0.75rem;">
+          <label for="agentIdentityUuidInput">Immutable Agent UUIDv4</label>
+          <div class="agent-uuid-row">
+            <input type="text" id="agentIdentityUuidInput" readonly aria-label="Agent UUIDv4">
+            <button type="button" id="btnCopyAgentUuid" class="btn-dock-secondary btn-sm" title="Copy Agent UUIDv4 to clipboard">📋 Copy</button>
+            <button type="button" id="btnRegenerateAgentUuid" class="btn-dock-secondary btn-sm" title="Generate a brand-new UUIDv4 for this agent profile">🔄 New UUID</button>
+          </div>
+        </div>
+        <div class="form-grid" style="margin-top:0.75rem;">
+          <div class="form-group">
+            <label for="agentIdentityRoleSelect">Role (Optional)</label>
+            <select id="agentIdentityRoleSelect">
+              <option value="agent">Agent (Standard)</option>
+              <option value="supervisor">Supervisor</option>
+              <option value="lead">Team Lead / Senior Agent</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="agentIdentityDefaultViewSelect">Startup Default View</label>
+            <select id="agentIdentityDefaultViewSelect">
+              <option value="daily-tracker">Daily Request Tracker (Default)</option>
+              <option value="master-rollup">Supervisor Multi-Workbook Master Rollup</option>
+              <option value="view-only-inspector">Supervisor View-Only Mirror Inspector</option>
+              <option value="first-scratch">First Workbook Scratch Sheet</option>
+            </select>
+          </div>
+        </div>
+        <div class="agent-role-note">
+          <strong>Routing Only (No Permission Locks):</strong> Setting a role like <strong>Supervisor</strong> automatically suggests the Master Rollup startup view while keeping full access to all tracker features.
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btnCloseAgentIdentity">Cancel</button>
+          <button type="submit" id="btnSaveAgentIdentity" class="btn-primary">Save Identity</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Rolling Daily, Pre-Version & Pre-Action Backups / Restore Modal (Queue #1) -->
+  <div id="backupRestoreModal" class="modal-backdrop">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3>Workbook Backups &amp; Restore (<code>_Backups/</code>)</h3>
+          <div id="backupRestoreSubtitle" class="modal-subtitle">Rolling daily snapshots (SHA-256 deduplicated), pre-version guards &amp; pre-action safety copies</div>
+        </div>
+        <div class="modal-header-right">
+          <span id="backupFolderBadge" class="badge badge-complete">_Backups/</span>
+          <button type="button" id="btnCaptureManualBackup" class="btn-primary btn-sm" title="Capture a manual .xlsx snapshot right now">
+            📸 Snapshot Now
+          </button>
+        </div>
+      </div>
+
+      <div class="backup-controls-row">
+        <label class="checkbox-label" title="Show backup snapshots for all workbooks in _Backups/, or filter to the currently active workbook">
+          <input type="checkbox" id="chkBackupShowAllWorkbooks">
+          <span>Show snapshots for all workbooks in folder</span>
+        </label>
+        <span id="backupListStatsText" class="control-label">0 backup(s)</span>
+      </div>
+
+      <div class="view-only-table-wrap backup-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Backup Filename</th>
+              <th>Created</th>
+              <th>Size</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="backupRestoreTableBody">
+            <tr><td colspan="5" class="empty-table-cell">Loading snapshots from _Backups/...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="btnRefreshBackupList" class="btn-dock-secondary">Refresh List</button>
+        <button type="button" id="btnCloseBackupRestore" class="btn-primary">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Conflict-Free Shared Request Queue Modal (_SharedQueue/) (Queue #4) -->
+  <div id="sharedQueueModal" class="modal-backdrop">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3>Shared Request Queue (<code>_SharedQueue/</code>)</h3>
+          <div id="sharedQueueSubtitle" class="modal-subtitle">Lock-free shared tickets &amp; deterministic agent claims</div>
+        </div>
+        <div class="modal-header-right">
+          <span id="sharedQueueLedgerBadge" class="badge badge-progress" title="Explicit Ledger Binding ID">No Ledger Bound</span>
+          <button type="button" id="btnToggleSqPostForm" class="btn-primary btn-sm" title="Post a new unassigned request to _SharedQueue/items/">
+            ＋ Post Ticket to Queue
+          </button>
+        </div>
+      </div>
+
+      <form id="sharedQueuePostForm" class="sq-post-form" style="display:none;">
+        <div class="sq-post-header">
+          <strong>Post New Shared Queue Ticket</strong>
+          <span class="control-label">Saved as <code>_SharedQueue/items/&lt;trackingUuid&gt;.json</code></span>
+        </div>
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="sqSubject">Email Subject / Title *</label>
+            <input type="text" id="sqSubject" required placeholder="e.g., [2026-11-0999] Urgent title release for buyer">
+          </div>
+          <div class="form-group">
+            <label for="sqTicket">Ticket Number</label>
+            <input type="text" id="sqTicket" placeholder="e.g., 2026-11-0999">
+          </div>
+          <div class="form-group">
+            <label for="sqPriority">Queue Priority</label>
+            <select id="sqPriority">
+              <option value="Normal" selected>Normal</option>
+              <option value="High">High</option>
+              <option value="Urgent">Urgent</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="sqBroker">Broker Name</label>
+            <input type="text" id="sqBroker" list="brokerList" placeholder="Broker Name">
+          </div>
+          <div class="form-group">
+            <label for="sqMaster">Master #</label>
+            <input type="text" id="sqMaster" list="masterList" placeholder="Master #">
+          </div>
+          <div class="form-group">
+            <label for="sqBidder">Bidder #</label>
+            <input type="text" id="sqBidder" placeholder="Bidder #">
+          </div>
+          <div class="form-group">
+            <label for="sqAction">Requested Action</label>
+            <input type="text" id="sqAction" list="actionList" placeholder="Requested Action">
+          </div>
+          <div class="form-group">
+            <label for="sqYard">Yard #</label>
+            <input type="text" id="sqYard" list="yardList" placeholder="Yard #">
+          </div>
+          <div class="form-group">
+            <label for="sqLots">Lot Numbers</label>
+            <input type="text" id="sqLots" placeholder="Comma-separated Lot #s">
+          </div>
+          <div class="form-group full">
+            <label for="sqNotes">Notes</label>
+            <textarea id="sqNotes" rows="2" placeholder="Details or instructions for whichever agent claims this ticket..."></textarea>
+          </div>
+        </div>
+        <div class="sq-post-actions">
+          <button type="button" id="btnCancelSqPost" class="btn-sm">Cancel</button>
+          <button type="submit" id="btnSubmitSqPost" class="btn-primary btn-sm">📤 Publish to Shared Queue</button>
+        </div>
+      </form>
+
+      <div class="sq-toolbar">
+        <div class="sq-toolbar-left">
+          <select id="sqFilterSelect" aria-label="Filter shared queue items">
+            <option value="open">Open (Unclaimed)</option>
+            <option value="mine">Claimed by Me</option>
+            <option value="all">All Queue Items</option>
+          </select>
+          <input type="text" id="sqSearchInput" class="search-box sq-search-input" placeholder="Search subject, ticket #, broker, lot #..." autocomplete="off">
+        </div>
+        <span id="sharedQueueStatsText" class="control-label">0 open • 0 claimed</span>
+      </div>
+
+      <div id="sharedQueueListContainer" class="sq-list-container">
+        <div class="empty-table-cell">Click "Refresh Queue" to scan _SharedQueue/.</div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="btnRefreshSharedQueue" class="btn-dock-secondary">🔄 Refresh Queue</button>
+        <button type="button" id="btnCloseSharedQueue" class="btn-primary">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Interactive In-App User Manual & Reference Guide Modal -->
   <div id="userManualModal" class="modal-backdrop">
     <div class="modal modal-xl user-manual-modal" role="dialog" aria-labelledby="userManualTitle">
@@ -1990,7 +2267,7 @@
             <h4>14. Backup, Portable <code>.json</code> Config &amp; PWA Updates</h4>
             <ul class="manual-list">
               <li><strong>Export / Import Workspace Config (<code>.json</code>):</strong> Under <strong><code>⚙️ Tools &amp; Setup ▾</code></strong>, back up or restore department tracker profiles, custom column mappings, per-column <code>📋 Copy</code> toggles, and 12-column form layouts as a portable <code>.json</code> file.</li>
-              <li><strong>Instant Cache Refresh:</strong> Click the <strong><code data-app-version>v1.19.10</code></strong> version badge in the top-left header (or <strong><code>Check for Updates &amp; Clear Cache</code></strong> in Tools &amp; Setup) to verify and reload the latest version.</li>
+              <li><strong>Instant Cache Refresh:</strong> Click the <strong><code data-app-version>v1.20.0</code></strong> version badge in the top-left header (or <strong><code>Check for Updates &amp; Clear Cache</code></strong> in Tools &amp; Setup) to verify and reload the latest version.</li>
             </ul>
           </article>
 
@@ -2109,17 +2386,17 @@
     <div class="status-bar-right">
       <span id="statusTimestamp" class="status-meta-item">Waiting for workbook...</span>
       <span class="status-divider">•</span>
-      <span class="status-meta-item" data-app-version title="TrackerUI Application Version">v1.19.10</span>
+      <span class="status-meta-item" data-app-version title="TrackerUI Application Version">v1.21.0</span>
     </div>
   </footer>
 
-  <script src="js/mockMasterAccounts.js?v=1.19.10"></script>
-  <script src="js/core-ui.js?v=1.19.10"></script>
-  <script src="js/workbook-io.js?v=1.19.10"></script>
-  <script src="js/tracker-table.js?v=1.19.10"></script>
-  <script src="js/request-editors.js?v=1.19.10"></script>
-  <script src="js/spreadsheet-engine.js?v=1.19.10"></script>
-  <script src="js/scratch-sheets.js?v=1.19.10"></script>
-  <script src="js/rollover.js?v=1.19.10"></script>
+  <script src="js/mockMasterAccounts.js?v=1.21.0"></script>
+  <script src="js/core-ui.js?v=1.21.0"></script>
+  <script src="js/workbook-io.js?v=1.21.0"></script>
+  <script src="js/tracker-table.js?v=1.21.0"></script>
+  <script src="js/request-editors.js?v=1.21.0"></script>
+  <script src="js/spreadsheet-engine.js?v=1.21.0"></script>
+  <script src="js/scratch-sheets.js?v=1.21.0"></script>
+  <script src="js/rollover.js?v=1.21.0"></script>
 </body>
 </html>

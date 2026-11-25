@@ -68,6 +68,8 @@ function getProfileIDBKeys(profileId = activeProfileId) {
       agentKey: IDB_AGENT_KEY,
       supervisorKey: IDB_SUPERVISOR_KEY,
       templatesKey: IDB_TEMPLATES_KEY,
+      backupsKey: IDB_BACKUPS_KEY,
+      teamRootKey: IDB_TEAM_ROOT_KEY,
       lastWbKey: IDB_LAST_WORKBOOK_KEY
     };
   }
@@ -76,6 +78,8 @@ function getProfileIDBKeys(profileId = activeProfileId) {
     agentKey: `${prefix}agentFolderHandle`,
     supervisorKey: `${prefix}supervisorFolderHandle`,
     templatesKey: `${prefix}templatesFolderHandle`,
+    backupsKey: `${prefix}backupsFolderHandle`,
+    teamRootKey: `${prefix}teamRootFolderHandle`,
     lastWbKey: `${prefix}lastActiveWorkbookName`
   };
 }
@@ -87,7 +91,14 @@ function getStagedPrimarySaveIDBKey(workbookName, profileId = activeProfileId) {
 function getActiveTrackerProfile() {
   let found = trackerProfiles.find(p => p.id === activeProfileId);
   if (!found) {
-    found = trackerProfiles[0] || { id: DEFAULT_TRACKER_PROFILE_ID, name: 'Daily Tracker', mirrorEnabled: true };
+    found = trackerProfiles[0] || {
+      id: DEFAULT_TRACKER_PROFILE_ID,
+      name: 'Daily Tracker',
+      mirrorEnabled: true,
+      jsonMirrorEnabled: true,
+      ledgerId: '',
+      ledgerName: ''
+    };
     activeProfileId = found.id;
   }
   return found;
@@ -96,6 +107,11 @@ function getActiveTrackerProfile() {
 function isActiveProfileMirrorEnabled() {
   const prof = getActiveTrackerProfile();
   return prof ? prof.mirrorEnabled !== false : true;
+}
+
+function isActiveProfileJsonMirrorEnabled() {
+  const prof = getActiveTrackerProfile();
+  return prof ? prof.jsonMirrorEnabled !== false : true;
 }
 
 function persistTrackerProfiles() {
@@ -110,6 +126,9 @@ function persistTrackerProfiles() {
 function syncMirrorCopyCheckboxUI() {
   if (chkEnableMirrorCopy) {
     chkEnableMirrorCopy.checked = isActiveProfileMirrorEnabled();
+  }
+  if (typeof chkEnableJsonMirrorCopy !== 'undefined' && chkEnableJsonMirrorCopy) {
+    chkEnableJsonMirrorCopy.checked = isActiveProfileJsonMirrorEnabled();
   }
 }
 
@@ -133,11 +152,32 @@ if (chkEnableMirrorCopy) {
     } else {
       showToast(
         prof.mirrorEnabled
-          ? `Enabled (VIEW ONLY).xlsx mirroring for "${prof.name}".`
-          : `Disabled (VIEW ONLY).xlsx mirroring for "${prof.name}" (saves working file only).`,
+          ? `Enabled legacy (VIEW ONLY).xlsx mirroring for "${prof.name}".`
+          : `Disabled legacy (VIEW ONLY).xlsx mirroring for "${prof.name}" (JSON mirror & working file still save).`,
         'info'
       );
     }
+  });
+}
+
+if (typeof chkEnableJsonMirrorCopy !== 'undefined' && chkEnableJsonMirrorCopy) {
+  syncMirrorCopyCheckboxUI();
+  chkEnableJsonMirrorCopy.addEventListener('change', async (e) => {
+    const prof = getActiveTrackerProfile();
+    if (!prof) return;
+    prof.jsonMirrorEnabled = Boolean(e.target.checked);
+    persistTrackerProfiles();
+    updateFilePathsBarUI();
+    updateStatusBarTelemetry();
+    if (prof.jsonMirrorEnabled && workbook && workingFileHandle && typeof writeJsonViewOnlyMirror === 'function') {
+      await writeJsonViewOnlyMirror().catch(() => {});
+    }
+    showToast(
+      prof.jsonMirrorEnabled
+        ? `Enabled lock-free JSON mirroring (_ViewOnly_JSON/) for "${prof.name}".`
+        : `Disabled JSON mirroring (_ViewOnly_JSON/) for "${prof.name}".`,
+      'info'
+    );
   });
 }
 
@@ -188,6 +228,7 @@ function updateAgentDirUI() {
   }
   updateFilePathsBarUI();
   updateStatusBarTelemetry();
+  if (typeof syncQueue4ActionStates === 'function') syncQueue4ActionStates();
 }
 
 function updateSupervisorDirUI() {
@@ -213,6 +254,7 @@ function updateSupervisorDirUI() {
   }
   updateFilePathsBarUI();
   updateStatusBarTelemetry();
+  if (typeof syncQueue4ActionStates === 'function') syncQueue4ActionStates();
 }
 
 function updateTemplatesDirUI() {
@@ -239,6 +281,7 @@ function updateTemplatesDirUI() {
   }
   updateFilePathsBarUI();
   updateStatusBarTelemetry();
+  if (typeof syncQueue4ActionStates === 'function') syncQueue4ActionStates();
 }
 
 function updateFilePathsBarUI() {
@@ -304,7 +347,7 @@ async function scanTemplatesDirectory() {
       if (entry.kind !== 'file') continue;
       const name = entry.name;
       const lower = name.toLowerCase();
-      if (lower.endsWith('.xlsx') && !name.startsWith('~$') && !lower.endsWith('(view only).xlsx')) {
+      if (lower.endsWith('.xlsx') && !name.startsWith('~$') && !lower.endsWith('(view only).xlsx') && !/__backup__/i.test(name)) {
         const f = await entry.getFile();
         availableTemplates.push({
           name,
@@ -336,6 +379,7 @@ async function attemptReconnectFolders({ requestPermissionIfNeeded = true, silen
     btnReconnect.style.display = 'none';
     btnLinkFile.style.display = 'none';
     btnNewWorkbook.disabled = false;
+    if (btnOpenBackupRestore) btnOpenBackupRestore.disabled = false;
 
     if (cachedSupervisorDirHandle && !supervisorDirHandle) {
       try {
@@ -366,11 +410,55 @@ async function attemptReconnectFolders({ requestPermissionIfNeeded = true, silen
       }
     }
 
+    if (cachedBackupsDirHandle && !backupsDirHandle) {
+      try {
+        let bkpPerm = await cachedBackupsDirHandle.queryPermission({ mode: 'readwrite' });
+        if (bkpPerm !== 'granted' && requestPermissionIfNeeded) {
+          bkpPerm = await cachedBackupsDirHandle.requestPermission({ mode: 'readwrite' });
+        }
+        if (bkpPerm === 'granted') {
+          backupsDirHandle = cachedBackupsDirHandle;
+        }
+      } catch (bkpErr) {
+        console.warn('Could not reconnect backups folder:', bkpErr);
+      }
+    }
+
+    if (cachedTeamRootDirHandle && !teamRootDirHandle) {
+      try {
+        let trPerm = await cachedTeamRootDirHandle.queryPermission({ mode: 'readwrite' });
+        if (trPerm !== 'granted' && requestPermissionIfNeeded) {
+          trPerm = await cachedTeamRootDirHandle.requestPermission({ mode: 'readwrite' });
+        }
+        if (trPerm === 'granted') {
+          teamRootDirHandle = cachedTeamRootDirHandle;
+        }
+      } catch (trErr) {
+        console.warn('Could not reconnect team root folder:', trErr);
+      }
+    }
+
+    if (typeof checkAndLoadStartupWorkspaceConfigJson === 'function') {
+      await checkAndLoadStartupWorkspaceConfigJson({ fromHandle: parentDirHandle });
+    }
+    if (typeof ensureOrReadLedgerManifest === 'function' && teamRootDirHandle) {
+      await ensureOrReadLedgerManifest(teamRootDirHandle, { createIfMissing: false });
+    }
+    if (typeof checkAndOfferBrowserWipeStateRestore === 'function') {
+      await checkAndOfferBrowserWipeStateRestore(parentDirHandle || teamRootDirHandle);
+    }
+
     updateAgentDirUI();
     updateSupervisorDirUI();
     updateTemplatesDirUI();
 
     await scanDirectoryAndLoadWorkbooks(lastSavedWorkbookName);
+    if (typeof refreshSharedQueueBadgeCount === 'function') {
+      refreshSharedQueueBadgeCount().catch(() => {});
+    }
+    if (typeof applyAgentDefaultViewOnStartup === 'function') {
+      applyAgentDefaultViewOnStartup();
+    }
     return true;
   } catch (err) {
     if (!silent) {
@@ -391,10 +479,12 @@ async function initCachedDirectoryHandles() {
   }
   if (!('indexedDB' in window)) return;
   const idbKeys = getProfileIDBKeys(activeProfileId);
-  const [savedAgentHandle, savedSupHandle, savedTplHandle, savedWbName] = await Promise.all([
+  const [savedAgentHandle, savedSupHandle, savedTplHandle, savedBackupsHandle, savedTeamRootHandle, savedWbName] = await Promise.all([
     getHandleFromIDB(idbKeys.agentKey),
     getHandleFromIDB(idbKeys.supervisorKey),
     getHandleFromIDB(idbKeys.templatesKey),
+    getHandleFromIDB(idbKeys.backupsKey),
+    getHandleFromIDB(idbKeys.teamRootKey),
     getHandleFromIDB(idbKeys.lastWbKey)
   ]);
 
@@ -406,6 +496,12 @@ async function initCachedDirectoryHandles() {
   }
   if (savedTplHandle) {
     cachedTemplatesDirHandle = savedTplHandle;
+  }
+  if (savedBackupsHandle) {
+    cachedBackupsDirHandle = savedBackupsHandle;
+  }
+  if (savedTeamRootHandle) {
+    cachedTeamRootDirHandle = savedTeamRootHandle;
   }
   if (savedAgentHandle) {
     cachedDirHandle = savedAgentHandle;
@@ -469,14 +565,33 @@ async function promptSelectAgentFolder() {
     const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
     parentDirHandle = dirHandle;
     cachedDirHandle = dirHandle;
+    backupsDirHandle = null;
+    cachedBackupsDirHandle = null;
     autoReconnectGesturePending = false;
     const idbKeys = getProfileIDBKeys(activeProfileId);
     await saveHandleToIDB(idbKeys.agentKey, dirHandle);
+    await deleteHandleFromIDB(idbKeys.backupsKey);
     btnReconnect.style.display = 'none';
     btnLinkFile.style.display = 'none';
     btnNewWorkbook.disabled = false;
+    if (btnOpenBackupRestore) btnOpenBackupRestore.disabled = false;
+    if (typeof checkAndLoadStartupWorkspaceConfigJson === 'function') {
+      await checkAndLoadStartupWorkspaceConfigJson({ fromHandle: dirHandle });
+    }
+    if (typeof ensureOrReadLedgerManifest === 'function') {
+      await ensureOrReadLedgerManifest(teamRootDirHandle || dirHandle, { createIfMissing: false });
+    }
+    if (typeof checkAndOfferBrowserWipeStateRestore === 'function') {
+      await checkAndOfferBrowserWipeStateRestore(dirHandle);
+    }
     updateAgentDirUI();
     await scanDirectoryAndLoadWorkbooks(lastSavedWorkbookName);
+    if (typeof refreshSharedQueueBadgeCount === 'function') {
+      refreshSharedQueueBadgeCount().catch(() => {});
+    }
+    if (typeof applyAgentDefaultViewOnStartup === 'function') {
+      applyAgentDefaultViewOnStartup();
+    }
   } catch (err) {
     if (err.name !== 'AbortError') {
       await showModalAlert({
@@ -498,6 +613,7 @@ function resetActiveTrackerUIDisconnectedState() {
   btnRollover.style.display = 'none';
   btnNewWorkbook.disabled = !parentDirHandle;
   btnRepairSchema.disabled = true;
+  if (btnOpenBackupRestore) btnOpenBackupRestore.disabled = !(parentDirHandle || backupsDirHandle);
   if (btnOpenSchemaMapper) btnOpenSchemaMapper.disabled = true;
   if (menuNewScratchSheet) menuNewScratchSheet.disabled = true;
   btnAddBlankTab.disabled = true;
@@ -513,6 +629,7 @@ function resetActiveTrackerUIDisconnectedState() {
     btnToggleHideUuid.disabled = true;
     if (typeof syncHideUuidButtonUI === 'function') syncHideUuidButtonUI();
   }
+  if (typeof syncQueue4ActionStates === 'function') syncQueue4ActionStates();
   selectedForDelete.clear();
   if (batchActionDock) batchActionDock.style.display = 'none';
   if (bottomEditorDock) bottomEditorDock.style.display = 'none';
@@ -547,6 +664,10 @@ if (btnResetAgentDir) {
     closeToolsMenu();
     parentDirHandle = null;
     cachedDirHandle = null;
+    backupsDirHandle = null;
+    cachedBackupsDirHandle = null;
+    teamRootDirHandle = null;
+    cachedTeamRootDirHandle = null;
     workingFileHandle = null;
     workbook = null;
     availableWorkbooks = [];
@@ -554,6 +675,8 @@ if (btnResetAgentDir) {
     autoReconnectGesturePending = false;
     const idbKeys = getProfileIDBKeys(activeProfileId);
     await deleteHandleFromIDB(idbKeys.agentKey);
+    await deleteHandleFromIDB(idbKeys.backupsKey);
+    await deleteHandleFromIDB(idbKeys.teamRootKey);
     await deleteHandleFromIDB(idbKeys.lastWbKey);
     trackerProfileRuntimeCache.delete(activeProfileId);
     resetActiveTrackerUIDisconnectedState();
@@ -726,7 +849,8 @@ async function scanDirectoryAndLoadWorkbooks(preserveFileName = null) {
     if (
       lower.endsWith('.xlsx') &&
       !lower.endsWith('(view only).xlsx') &&
-      !name.startsWith('~$')
+      !name.startsWith('~$') &&
+      !/__backup__/i.test(name)
     ) {
       try {
         const fileObj = await entry.getFile();
@@ -1085,6 +1209,31 @@ function parseWorksheetPathsFromZipEntries(entries) {
   return map;
 }
 
+function ensureExtLstNamespaces(xmlFragment) {
+  if (!xmlFragment) return xmlFragment;
+  let out = xmlFragment;
+  if (/\bx14:/.test(out) && !/\bxmlns:x14=/.test(out)) {
+    out = out.replace(
+      /<ext\b([^>]*)>/,
+      '<ext$1 xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">'
+    );
+  }
+  if (/\bxm:/.test(out) && !/\bxmlns:xm=/.test(out)) {
+    if (/<x14:dataValidations\b/.test(out)) {
+      out = out.replace(
+        /<x14:dataValidations\b([^>]*)>/,
+        '<x14:dataValidations$1 xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">'
+      );
+    } else {
+      out = out.replace(
+        /<ext\b([^>]*)>/,
+        '<ext$1 xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">'
+      );
+    }
+  }
+  return out;
+}
+
 function expandValidationSqrefRanges(xmlFragment) {
   if (!xmlFragment) return xmlFragment;
   const expandRangeToken = (token) => {
@@ -1097,7 +1246,7 @@ function expandValidationSqrefRanges(xmlFragment) {
     if (endRow >= 100) return token;
     return `${col1}2:${col1}200`;
   };
-  return xmlFragment
+  return ensureExtLstNamespaces(xmlFragment)
     .replace(/<xm:sqref>([^<]+)<\/xm:sqref>/g, (_, inner) => {
       const updated = inner.trim().split(/\s+/).map(expandRangeToken).join(' ');
       return `<xm:sqref>${updated}</xm:sqref>`;
@@ -1495,6 +1644,7 @@ async function repairSavedXlsxArchive(excelJsBuffer, archiveState) {
         }
 
         if (desiredExtLst) {
+          desiredExtLst = ensureExtLstNamespaces(desiredExtLst);
           const desiredExtCount = (desiredExtLst.match(/<x14:dataValidation\b/g) || []).length;
           if (!xml.includes('dataValidations')) {
             if (!xml.includes('<extLst>')) {
@@ -1504,6 +1654,8 @@ async function repairSavedXlsxArchive(excelJsBuffer, archiveState) {
             const currentExtCount = (xml.match(/<x14:dataValidation\b/g) || []).length;
             if (currentExtCount < desiredExtCount) {
               xml = xml.replace(/<extLst>[\s\S]*?<\/extLst>/, desiredExtLst);
+            } else {
+              xml = xml.replace(/<extLst>[\s\S]*?<\/extLst>/, (m) => ensureExtLstNamespaces(m));
             }
           }
         }
@@ -2755,6 +2907,10 @@ async function loadWorkbookFromDisk(preserveSelectedSheet = null, options = {}) 
   workbook = loadedWorkbook;
   reapplyPendingScratchEditsToWorkbook(workbook);
 
+  if (typeof readTrackerConfigSheetFromWorkbook === 'function') {
+    readTrackerConfigSheetFromWorkbook(workbook, workingFileHandle.name);
+  }
+
   allRows = [];
   dateSheets = [];
   scratchSheets = [];
@@ -2965,6 +3121,13 @@ async function loadWorkbookFromDisk(preserveSelectedSheet = null, options = {}) 
   }
   renderList();
   syncWorkspaceTabsUI();
+  if (btnOpenBackupRestore) {
+    btnOpenBackupRestore.disabled = !(parentDirHandle || backupsDirHandle);
+  }
+  if (typeof syncQueue4ActionStates === 'function') syncQueue4ActionStates();
+  if (typeof ensureDailyWorkbookBackup === 'function' && workingFileHandle) {
+    ensureDailyWorkbookBackup({ fileName: workingFileHandle.name, sourceBuffer: arrayBuffer }).catch(() => {});
+  }
 }
 
 
@@ -3414,6 +3577,10 @@ async function promptCreateNewWorkbook() {
     const newFileHandle = await parentDirHandle.getFileHandle(fileName, { create: true });
     workingFileHandle = newFileHandle;
     workbook = newWb;
+    activeWorkbookTrackerConfig = { appVersion: APP_VERSION };
+    if (typeof markWorkbookRecordedVersion === 'function') {
+      markWorkbookRecordedVersion(fileName, APP_VERSION);
+    }
     resolveWorkbookSchemaConfig(workbook, fileName);
 
     const saved = await saveWorkbookToDisk();
@@ -3565,6 +3732,9 @@ btnAddBlankTab.addEventListener('click', async () => {
   let rolledCount = 0;
   let prevSourceName = null;
   if (creationMode === 'rollover_prev' && dateSheets.length > 0 && newSheet) {
+    if (typeof createWorkbookBackupSnapshot === 'function' && workingFileHandle) {
+      await createWorkbookBackupSnapshot('pre-rollover', { fileName: workingFileHandle.name, silent: true });
+    }
     const plan = computeRolloverAnalysis(newTabName, false, 'previous');
     prevSourceName = plan.immediatePrevSheet || null;
     if (plan.valid && plan.toRollOver.length > 0) {
@@ -3722,6 +3892,10 @@ btnDeleteTab.addEventListener('click', async () => {
     } else {
       applyStandardSheetFormatting(fallbackTemplate);
     }
+  }
+
+  if (typeof createWorkbookBackupSnapshot === 'function' && workingFileHandle) {
+    await createWorkbookBackupSnapshot('pre-tab-delete', { fileName: workingFileHandle.name, silent: true });
   }
 
   workbook.removeWorksheet(ws.id);
@@ -4620,6 +4794,9 @@ function prepareWorkbookFormulasBeforeSave(wb) {
   orderWorkbookSheetsChronologically(wb);
   if (wb === workbook) {
     syncWorkbookSheetsWithActiveSchema(wb);
+    if (typeof syncTrackerConfigSheetBeforeSave === 'function') {
+      syncTrackerConfigSheetBeforeSave(wb);
+    }
   }
   wb.eachSheet((ws) => {
     const rawName = ws.name.trim();
@@ -4950,7 +5127,10 @@ async function saveWorkbookToDiskInternal({ silentLockAlert = false } = {}) {
     return false;
   }
 
-  // 1. Primary Working File Write (with IndexedDB Fail-Safe Staging when Desktop Excel locks the file)
+  // 1. Primary Working File Write (with Pre-Version-Upgrade Backup Guard & IndexedDB Fail-Safe Staging)
+  if (typeof maybeCapturePreVersionUpgradeBackup === 'function') {
+    await maybeCapturePreVersionUpgradeBackup(workingFileHandle);
+  }
   if (typeof window !== 'undefined') {
     window.__trackerDiskWriteInFlight = true;
     window.__lastTrackerWorkbookWriteAt = Date.now();
@@ -4961,6 +5141,13 @@ async function saveWorkbookToDiskInternal({ silentLockAlert = false } = {}) {
     await writable.close();
     if (typeof window !== 'undefined') {
       window.__lastTrackerWorkbookWriteAt = Date.now();
+    }
+
+    if (typeof markWorkbookRecordedVersion === 'function') {
+      markWorkbookRecordedVersion(workingFileHandle.name, APP_VERSION);
+    }
+    if (typeof ensureDailyWorkbookBackup === 'function') {
+      ensureDailyWorkbookBackup({ fileName: workingFileHandle.name, sourceBuffer: buffer }).catch(() => {});
     }
 
     try {
@@ -5028,7 +5215,15 @@ async function saveWorkbookToDiskInternal({ silentLockAlert = false } = {}) {
     }
   }
 
-  // 2. Dual-Write Mirroring to (VIEW ONLY).xlsx with Auto-Retry & Manual Retry fallback
+  // 2. Lock-Free JSON Mirror (_ViewOnly_JSON/) + State Snapshot (_State/) + Legacy (VIEW ONLY).xlsx Mirror
+  if (typeof writeJsonViewOnlyMirror === 'function' && isActiveProfileJsonMirrorEnabled()) {
+    writeJsonViewOnlyMirror().catch((jErr) => {
+      console.warn('Could not write _ViewOnly_JSON mirror:', jErr);
+    });
+  }
+  if (typeof scheduleAgentPrivateStateSnapshot === 'function') {
+    scheduleAgentPrivateStateSnapshot();
+  }
   if (typeof window !== 'undefined') {
     window.__trackerDiskWriteInFlight = true;
     window.__lastTrackerWorkbookWriteAt = Date.now();
@@ -5065,6 +5260,10 @@ function captureActiveProfileSnapshot() {
     cachedSupervisorDirHandle,
     templatesDirHandle,
     cachedTemplatesDirHandle,
+    backupsDirHandle,
+    cachedBackupsDirHandle,
+    teamRootDirHandle,
+    cachedTeamRootDirHandle,
     availableTemplates: [...availableTemplates],
     lastSavedWorkbookName,
     availableWorkbooks: [...availableWorkbooks],
@@ -5106,6 +5305,10 @@ function applyProfileSnapshotToGlobals(snap) {
   cachedSupervisorDirHandle = snap.cachedSupervisorDirHandle || null;
   templatesDirHandle = snap.templatesDirHandle || null;
   cachedTemplatesDirHandle = snap.cachedTemplatesDirHandle || null;
+  backupsDirHandle = snap.backupsDirHandle || null;
+  cachedBackupsDirHandle = snap.cachedBackupsDirHandle || null;
+  teamRootDirHandle = snap.teamRootDirHandle || null;
+  cachedTeamRootDirHandle = snap.cachedTeamRootDirHandle || null;
   availableTemplates = Array.isArray(snap.availableTemplates) ? [...snap.availableTemplates] : [];
   lastSavedWorkbookName = snap.lastSavedWorkbookName || null;
   availableWorkbooks = Array.isArray(snap.availableWorkbooks) ? [...snap.availableWorkbooks] : [];
@@ -5169,6 +5372,7 @@ function applyProfileSnapshotToGlobals(snap) {
   btnReconnect.style.display = (!parentDirHandle && cachedDirHandle) ? 'inline-flex' : 'none';
   btnLinkFile.style.display = parentDirHandle ? 'none' : 'inline-flex';
   btnNewWorkbook.disabled = !parentDirHandle;
+  if (btnOpenBackupRestore) btnOpenBackupRestore.disabled = !(parentDirHandle || backupsDirHandle);
 
   updateAgentDirUI();
   updateSupervisorDirUI();
@@ -5256,6 +5460,7 @@ async function switchTrackerProfile(targetProfileId) {
     clearInterval(mirrorCountdownInterval);
     mirrorCountdownInterval = null;
   }
+  if (typeof syncQueue4ActionStates === 'function') syncQueue4ActionStates();
   selectedForDelete.clear();
   activeKeyFilter = null;
   activeFieldFilter = null;
@@ -5283,6 +5488,10 @@ async function switchTrackerProfile(targetProfileId) {
   cachedSupervisorDirHandle = null;
   templatesDirHandle = null;
   cachedTemplatesDirHandle = null;
+  backupsDirHandle = null;
+  cachedBackupsDirHandle = null;
+  teamRootDirHandle = null;
+  cachedTeamRootDirHandle = null;
   availableTemplates = [];
   lastSavedWorkbookName = null;
   availableWorkbooks = [];
@@ -5306,15 +5515,19 @@ async function switchTrackerProfile(targetProfileId) {
 
   if ('indexedDB' in window) {
     const idbKeys = getProfileIDBKeys(activeProfileId);
-    const [savedAgent, savedSup, savedTpl, savedWb] = await Promise.all([
+    const [savedAgent, savedSup, savedTpl, savedBkp, savedTeamRoot, savedWb] = await Promise.all([
       getHandleFromIDB(idbKeys.agentKey),
       getHandleFromIDB(idbKeys.supervisorKey),
       getHandleFromIDB(idbKeys.templatesKey),
+      getHandleFromIDB(idbKeys.backupsKey),
+      getHandleFromIDB(idbKeys.teamRootKey),
       getHandleFromIDB(idbKeys.lastWbKey)
     ]);
     if (savedWb && typeof savedWb === 'string') lastSavedWorkbookName = savedWb;
     if (savedSup) cachedSupervisorDirHandle = savedSup;
     if (savedTpl) cachedTemplatesDirHandle = savedTpl;
+    if (savedBkp) cachedBackupsDirHandle = savedBkp;
+    if (savedTeamRoot) cachedTeamRootDirHandle = savedTeamRoot;
     if (savedAgent) {
       cachedDirHandle = savedAgent;
       setReconnectButtonText(`Reconnect (${savedAgent.name})`);
@@ -5366,7 +5579,10 @@ async function createTrackerProfileInteractive() {
   trackerProfiles.push({
     id: newId,
     name: tabName,
-    mirrorEnabled: mirrorChoice !== 'mirror_off'
+    mirrorEnabled: mirrorChoice !== 'mirror_off',
+    jsonMirrorEnabled: true,
+    ledgerId: '',
+    ledgerName: ''
   });
   persistTrackerProfiles();
 
@@ -5436,6 +5652,8 @@ async function removeTrackerProfileInteractive(targetProfileId) {
     deleteHandleFromIDB(idbKeys.agentKey),
     deleteHandleFromIDB(idbKeys.supervisorKey),
     deleteHandleFromIDB(idbKeys.templatesKey),
+    deleteHandleFromIDB(idbKeys.backupsKey),
+    deleteHandleFromIDB(idbKeys.teamRootKey),
     deleteHandleFromIDB(idbKeys.lastWbKey)
   ]);
 
@@ -6677,6 +6895,7 @@ async function scanAndAggregateRollupFolder() {
       const lower = name.toLowerCase();
       if (!lower.endsWith('.xlsx')) continue;
       if (name.startsWith('~$')) continue;
+      if (/__backup__/i.test(name)) continue;
       if (/^master_tracker_rollup_/i.test(name)) continue;
       const isMirror = lower.endsWith('(view only).xlsx');
       const baseKey = lower.replace(/\s*\(view only\)\.xlsx$/i, '.xlsx');
@@ -7072,12 +7291,35 @@ if (masterRollupCategoryBar) {
 // ============================================================================
 // 12. PORTABLE WORKSPACE CONFIG (.JSON) EXPORT & IMPORT
 // ============================================================================
-function exportWorkspaceConfigJson() {
-  closeToolsMenu();
+function buildWorkspaceDirectoryDescriptors() {
+  const safeAgentFolder = (agentIdentity && agentIdentity.agentName)
+    ? agentIdentity.agentName.replace(/[<>:"/\\|?*]+/g, '_').replace(/\s+/g, ' ').trim()
+    : '';
+  return {
+    teamRootName: teamRootDirHandle ? teamRootDirHandle.name : (cachedTeamRootDirHandle ? cachedTeamRootDirHandle.name : ''),
+    agentSubPath: safeAgentFolder ? `Agents/${safeAgentFolder}` : (parentDirHandle ? parentDirHandle.name : ''),
+    supervisorSubPath: supervisorDirHandle ? supervisorDirHandle.name : '',
+    templatesSubPath: templatesDirHandle ? templatesDirHandle.name : (teamRootDirHandle ? '_Templates' : ''),
+    backupsSubPath: backupsDirHandle ? backupsDirHandle.name : '_Backups',
+    lastWorkbookName: workingFileHandle ? workingFileHandle.name : (lastSavedWorkbookName || '')
+  };
+}
+
+function buildWorkspaceConfigPayload({ includeDirectoryDescriptors = true } = {}) {
   const payload = {
-    schema: 'TrackerUI_WorkspaceConfig_v1',
+    schema: 'TrackerUI_WorkspaceConfig_v2',
     appVersion: APP_VERSION,
     exportedAt: new Date().toISOString(),
+    agentIdentity: {
+      agentUuid: agentIdentity.agentUuid,
+      agentName: agentIdentity.agentName,
+      role: agentIdentity.role,
+      defaultView: agentIdentity.defaultView
+    },
+    ledgerManifest: {
+      ledgerId: typeof getEffectiveActiveLedgerId === 'function' ? getEffectiveActiveLedgerId() : '',
+      ledgerName: typeof getEffectiveActiveLedgerName === 'function' ? getEffectiveActiveLedgerName() : ''
+    },
     preferences: {
       themePreference,
       fontScalePercent,
@@ -7095,6 +7337,15 @@ function exportWorkspaceConfigJson() {
       actions: validationActions.length > 0 ? validationActions : DEFAULT_ACTIONS
     }
   };
+  if (includeDirectoryDescriptors) {
+    payload.directoryDescriptors = buildWorkspaceDirectoryDescriptors();
+  }
+  return payload;
+}
+
+function exportWorkspaceConfigJson() {
+  closeToolsMenu();
+  const payload = buildWorkspaceConfigPayload({ includeDirectoryDescriptors: true });
 
   const jsonStr = JSON.stringify(payload, null, 2);
   const blob = new Blob([jsonStr], { type: 'application/json' });
@@ -7109,85 +7360,177 @@ function exportWorkspaceConfigJson() {
   showToast('Exported portable workspace configuration (.json).', 'success');
 }
 
-async function importWorkspaceConfigJsonFile(file) {
-  if (!file) return;
-  try {
-    const rawText = await file.text();
-    const parsed = JSON.parse(rawText);
-    if (!parsed || typeof parsed !== 'object') {
-      throw new Error('Invalid JSON configuration object.');
-    }
+async function applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck = false, reloadWorkbook = true } = {}) {
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Invalid JSON configuration object.');
+  }
 
-    if (parsed.preferences && typeof parsed.preferences === 'object') {
-      if (['auto', 'light', 'dark'].includes(parsed.preferences.themePreference)) {
-        setThemePreference(parsed.preferences.themePreference, { persist: true, announce: false });
+  if (parsed.agentIdentity && typeof parsed.agentIdentity === 'object' && typeof saveAgentIdentity === 'function') {
+    const incId = parsed.agentIdentity;
+    if (isStartupAutoCheck) {
+      // Non-destructive merge on startup: only hydrate fields not yet customized locally
+      const updates = {};
+      if (!agentIdentity.agentName && typeof incId.agentName === 'string' && incId.agentName.trim()) {
+        updates.agentName = incId.agentName;
+        if (typeof incId.agentUuid === 'string' && UUID_REGEX.test(incId.agentUuid.trim())) {
+          updates.agentUuid = incId.agentUuid;
+        }
+        if (typeof incId.role === 'string' && VALID_AGENT_ROLES.includes(incId.role.trim().toLowerCase())) {
+          updates.role = incId.role;
+        }
+        if (typeof incId.defaultView === 'string' && VALID_DEFAULT_VIEWS.includes(incId.defaultView.trim().toLowerCase())) {
+          updates.defaultView = incId.defaultView;
+        }
       }
-      if (Number.isFinite(Number(parsed.preferences.fontScalePercent))) {
-        applyFontScaleToDOM(Number(parsed.preferences.fontScalePercent), { persist: true });
+      if (Object.keys(updates).length > 0) {
+        saveAgentIdentity(updates);
       }
-      if (typeof parsed.preferences.autoReconnectEnabled === 'boolean') {
-        setAutoReconnectPreference(parsed.preferences.autoReconnectEnabled);
+    } else {
+      const updates = {};
+      if (typeof incId.agentUuid === 'string' && UUID_REGEX.test(incId.agentUuid.trim())) {
+        updates.agentUuid = incId.agentUuid;
       }
-      if (typeof parsed.preferences.hideCompletedRequests === 'boolean' && typeof setHideCompletedPreference === 'function') {
-        setHideCompletedPreference(parsed.preferences.hideCompletedRequests);
+      if (typeof incId.agentName === 'string') {
+        updates.agentName = incId.agentName;
       }
-      if (typeof parsed.preferences.hideUuidKey === 'boolean' && typeof setHideUuidKeyPreference === 'function') {
-        setHideUuidKeyPreference(parsed.preferences.hideUuidKey);
+      if (typeof incId.role === 'string' && VALID_AGENT_ROLES.includes(incId.role.trim().toLowerCase())) {
+        updates.role = incId.role;
+      }
+      if (typeof incId.defaultView === 'string' && VALID_DEFAULT_VIEWS.includes(incId.defaultView.trim().toLowerCase())) {
+        updates.defaultView = incId.defaultView;
+      }
+      if (Object.keys(updates).length > 0) {
+        saveAgentIdentity(updates);
       }
     }
+  }
 
-    if (Array.isArray(parsed.trackerProfiles) && parsed.trackerProfiles.length > 0) {
-      const mergedProfiles = [...trackerProfiles];
-      parsed.trackerProfiles.forEach(inc => {
-        if (!inc || typeof inc.id !== 'string' || !inc.id.trim()) return;
-        const cleanId = inc.id.trim();
-        const cleanName = String(inc.name || 'Tracker').trim() || 'Tracker';
-        const existing = mergedProfiles.find(p => p.id === cleanId);
-        if (existing) {
+  if (!isStartupAutoCheck && parsed.preferences && typeof parsed.preferences === 'object') {
+    if (['auto', 'light', 'dark'].includes(parsed.preferences.themePreference)) {
+      setThemePreference(parsed.preferences.themePreference, { persist: true, announce: false });
+    }
+    if (Number.isFinite(Number(parsed.preferences.fontScalePercent))) {
+      applyFontScaleToDOM(Number(parsed.preferences.fontScalePercent), { persist: true });
+    }
+    if (typeof parsed.preferences.autoReconnectEnabled === 'boolean') {
+      setAutoReconnectPreference(parsed.preferences.autoReconnectEnabled);
+    }
+    if (typeof parsed.preferences.hideCompletedRequests === 'boolean' && typeof setHideCompletedPreference === 'function') {
+      setHideCompletedPreference(parsed.preferences.hideCompletedRequests);
+    }
+    if (typeof parsed.preferences.hideUuidKey === 'boolean' && typeof setHideUuidKeyPreference === 'function') {
+      setHideUuidKeyPreference(parsed.preferences.hideUuidKey);
+    }
+  }
+
+  if (parsed.ledgerManifest && typeof parsed.ledgerManifest === 'object') {
+    const incLedgerId = String(parsed.ledgerManifest.ledgerId || '').trim().toLowerCase();
+    const incLedgerName = String(parsed.ledgerManifest.ledgerName || '').trim();
+    if (UUID_REGEX.test(incLedgerId)) {
+      if (!activeLedgerManifest || !activeLedgerManifest.ledgerId || !isStartupAutoCheck) {
+        activeLedgerManifest = { ledgerId: incLedgerId, ledgerName: incLedgerName };
+      }
+      const activeProf = getActiveTrackerProfile();
+      if (activeProf && (!activeProf.ledgerId || !isStartupAutoCheck)) {
+        activeProf.ledgerId = incLedgerId;
+        activeProf.ledgerName = incLedgerName || activeProf.ledgerName || '';
+        persistTrackerProfiles();
+      }
+    }
+  }
+
+  if (Array.isArray(parsed.trackerProfiles) && parsed.trackerProfiles.length > 0) {
+    const mergedProfiles = [...trackerProfiles];
+    parsed.trackerProfiles.forEach(inc => {
+      if (!inc || typeof inc.id !== 'string' || !inc.id.trim()) return;
+      const cleanId = inc.id.trim();
+      const cleanName = String(inc.name || 'Tracker').trim() || 'Tracker';
+      const cleanLedgerId = typeof inc.ledgerId === 'string' && UUID_REGEX.test(inc.ledgerId.trim())
+        ? inc.ledgerId.trim().toLowerCase()
+        : '';
+      const cleanLedgerName = typeof inc.ledgerName === 'string' ? inc.ledgerName.trim() : '';
+      const existing = mergedProfiles.find(p => p.id === cleanId);
+      if (existing) {
+        if (!isStartupAutoCheck) {
           existing.name = cleanName;
           existing.mirrorEnabled = inc.mirrorEnabled !== false;
-        } else {
-          mergedProfiles.push({
-            id: cleanId,
-            name: cleanName,
-            mirrorEnabled: inc.mirrorEnabled !== false
-          });
+          existing.jsonMirrorEnabled = inc.jsonMirrorEnabled !== false;
+          if (cleanLedgerId) existing.ledgerId = cleanLedgerId;
+          if (cleanLedgerName) existing.ledgerName = cleanLedgerName;
+        } else if (!existing.ledgerId && cleanLedgerId) {
+          existing.ledgerId = cleanLedgerId;
+          existing.ledgerName = cleanLedgerName;
         }
-      });
-      trackerProfiles = mergedProfiles;
-      persistTrackerProfiles();
-    }
+      } else {
+        mergedProfiles.push({
+          id: cleanId,
+          name: cleanName,
+          mirrorEnabled: inc.mirrorEnabled !== false,
+          jsonMirrorEnabled: inc.jsonMirrorEnabled !== false,
+          ledgerId: cleanLedgerId,
+          ledgerName: cleanLedgerName
+        });
+      }
+    });
+    trackerProfiles = mergedProfiles;
+    persistTrackerProfiles();
+  }
 
-    if (parsed.schemaOverrides && typeof parsed.schemaOverrides === 'object' && !Array.isArray(parsed.schemaOverrides)) {
-      schemaOverridesStore = { ...schemaOverridesStore, ...parsed.schemaOverrides };
-      localStorage.setItem(SCHEMA_OVERRIDES_STORAGE_KEY, JSON.stringify(schemaOverridesStore));
-    }
+  if (parsed.schemaOverrides && typeof parsed.schemaOverrides === 'object' && !Array.isArray(parsed.schemaOverrides)) {
+    schemaOverridesStore = isStartupAutoCheck
+      ? { ...parsed.schemaOverrides, ...schemaOverridesStore }
+      : { ...schemaOverridesStore, ...parsed.schemaOverrides };
+    localStorage.setItem(SCHEMA_OVERRIDES_STORAGE_KEY, JSON.stringify(schemaOverridesStore));
+  }
 
-    if (parsed.formLayouts && typeof parsed.formLayouts === 'object' && !Array.isArray(parsed.formLayouts)) {
-      formLayoutsStore = { ...formLayoutsStore, ...parsed.formLayouts };
-      saveFormLayoutsStore();
-    }
+  if (parsed.formLayouts && typeof parsed.formLayouts === 'object' && !Array.isArray(parsed.formLayouts)) {
+    formLayoutsStore = isStartupAutoCheck
+      ? { ...parsed.formLayouts, ...formLayoutsStore }
+      : { ...formLayoutsStore, ...parsed.formLayouts };
+    saveFormLayoutsStore();
+  }
 
-    if (parsed.tableColWidths && typeof parsed.tableColWidths === 'object' && !Array.isArray(parsed.tableColWidths)) {
-      tableColWidthsStore = { ...(tableColWidthsStore || {}), ...parsed.tableColWidths };
-      if (typeof saveTableColWidthsStore === 'function') saveTableColWidthsStore();
-      if (typeof applySavedTrackerTableColumnWidths === 'function') applySavedTrackerTableColumnWidths();
-    }
+  if (parsed.tableColWidths && typeof parsed.tableColWidths === 'object' && !Array.isArray(parsed.tableColWidths)) {
+    tableColWidthsStore = isStartupAutoCheck
+      ? { ...parsed.tableColWidths, ...(tableColWidthsStore || {}) }
+      : { ...(tableColWidthsStore || {}), ...parsed.tableColWidths };
+    if (typeof saveTableColWidthsStore === 'function') saveTableColWidthsStore();
+    if (typeof applySavedTrackerTableColumnWidths === 'function') applySavedTrackerTableColumnWidths();
+  }
 
-    if (parsed.actionCategoryOverrides && typeof parsed.actionCategoryOverrides === 'object' && !Array.isArray(parsed.actionCategoryOverrides)) {
-      const mergedOverrides = { ...actionCategoryOverridesStore, ...parsed.actionCategoryOverrides };
-      actionCategoryOverridesStore = typeof normalizeActionCategoryOverridesMap === 'function'
-        ? normalizeActionCategoryOverridesMap(mergedOverrides)
-        : mergedOverrides;
-      localStorage.setItem(ACTION_CATEGORY_OVERRIDES_STORAGE_KEY, JSON.stringify(actionCategoryOverridesStore));
-    }
+  if (parsed.actionCategoryOverrides && typeof parsed.actionCategoryOverrides === 'object' && !Array.isArray(parsed.actionCategoryOverrides)) {
+    const mergedOverrides = isStartupAutoCheck
+      ? { ...parsed.actionCategoryOverrides, ...actionCategoryOverridesStore }
+      : { ...actionCategoryOverridesStore, ...parsed.actionCategoryOverrides };
+    actionCategoryOverridesStore = typeof normalizeActionCategoryOverridesMap === 'function'
+      ? normalizeActionCategoryOverridesMap(mergedOverrides)
+      : mergedOverrides;
+    localStorage.setItem(ACTION_CATEGORY_OVERRIDES_STORAGE_KEY, JSON.stringify(actionCategoryOverridesStore));
+  }
 
+  if (parsed.directoryDescriptors && typeof parsed.directoryDescriptors === 'object') {
+    const descWbName = String(parsed.directoryDescriptors.lastWorkbookName || '').trim();
+    if (descWbName && !lastSavedWorkbookName) {
+      lastSavedWorkbookName = descWbName;
+    }
+  }
+
+  if (reloadWorkbook) {
     syncMirrorCopyCheckboxUI();
     if (workbook && workingFileHandle) {
       await loadWorkbookFromDisk(sheetSelect ? sheetSelect.value : null, { skipStagedRecoveryCheck: true });
     } else if (typeof syncWorkspaceTabsUI === 'function') {
       syncWorkspaceTabsUI();
     }
+  }
+}
+
+async function importWorkspaceConfigJsonFile(file) {
+  if (!file) return;
+  try {
+    const rawText = await file.text();
+    const parsed = JSON.parse(rawText);
+    await applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck: false, reloadWorkbook: true });
     showToast(`Imported workspace configuration from "${file.name}".`, 'success');
   } catch (err) {
     console.error('Config JSON import error:', err);
@@ -7212,6 +7555,2260 @@ if (btnImportConfigJson && configJsonFileInput) {
     const file = e.target.files && e.target.files[0];
     if (file) importWorkspaceConfigJsonFile(file);
   });
+}
+
+// ============================================================================
+// 13. AGENT IDENTITY, HIDDEN TRACKERCONFIG, ROLLING BACKUPS & TEAM SCAFFOLDING
+// ============================================================================
+
+// --- A. Agent Identity Modal & Default View Routing (Queue #2) ---
+function openAgentIdentityModal() {
+  closeToolsMenu();
+  if (!agentIdentityModal) return;
+  if (agentIdentityNameInput) agentIdentityNameInput.value = agentIdentity.agentName || '';
+  if (agentIdentityUuidInput) agentIdentityUuidInput.value = agentIdentity.agentUuid || generateTrackingGuid();
+  if (agentIdentityRoleSelect) agentIdentityRoleSelect.value = agentIdentity.role || 'agent';
+  if (agentIdentityDefaultViewSelect) agentIdentityDefaultViewSelect.value = agentIdentity.defaultView || 'daily-tracker';
+  if (agentIdentityRoleBadge) {
+    agentIdentityRoleBadge.textContent = getAgentRoleDisplayLabel(agentIdentity.role);
+  }
+  agentIdentityModal.classList.add('open');
+  if (agentIdentityNameInput) {
+    setTimeout(() => agentIdentityNameInput.focus(), 30);
+  }
+}
+
+function applyAgentDefaultViewOnStartup() {
+  if (startupDefaultViewApplied) return;
+  startupDefaultViewApplied = true;
+  const targetView = (agentIdentity && agentIdentity.defaultView) || 'daily-tracker';
+  if (targetView === 'daily-tracker') return;
+  if (document.querySelector('.modal-backdrop.open')) return;
+
+  if (targetView === 'master-rollup' && typeof openMasterRollupModal === 'function') {
+    openMasterRollupModal();
+  } else if (
+    targetView === 'view-only-inspector' &&
+    typeof openViewOnlyTrackerModal === 'function' &&
+    workingFileHandle &&
+    isActiveProfileMirrorEnabled()
+  ) {
+    openViewOnlyTrackerModal();
+  } else if (
+    targetView === 'first-scratch' &&
+    Array.isArray(scratchSheets) &&
+    scratchSheets.length > 0 &&
+    typeof openScratchSheetInAppTab === 'function'
+  ) {
+    openScratchSheetInAppTab(scratchSheets[0].name);
+  }
+}
+
+if (btnOpenAgentIdentity) {
+  btnOpenAgentIdentity.addEventListener('click', openAgentIdentityModal);
+}
+if (btnCloseAgentIdentity) {
+  btnCloseAgentIdentity.addEventListener('click', () => {
+    if (agentIdentityModal) agentIdentityModal.classList.remove('open');
+  });
+}
+if (agentIdentityModal) {
+  agentIdentityModal.addEventListener('click', (e) => {
+    if (e.target === agentIdentityModal) agentIdentityModal.classList.remove('open');
+  });
+}
+if (agentIdentityRoleSelect) {
+  agentIdentityRoleSelect.addEventListener('change', () => {
+    const nextRole = agentIdentityRoleSelect.value;
+    if (agentIdentityRoleBadge) {
+      agentIdentityRoleBadge.textContent = getAgentRoleDisplayLabel(nextRole);
+    }
+    if (agentIdentityDefaultViewSelect) {
+      const curView = agentIdentityDefaultViewSelect.value;
+      if (nextRole === 'supervisor' && curView === 'daily-tracker') {
+        agentIdentityDefaultViewSelect.value = 'master-rollup';
+      } else if (nextRole === 'agent' && curView === 'master-rollup') {
+        agentIdentityDefaultViewSelect.value = 'daily-tracker';
+      }
+    }
+  });
+}
+if (btnCopyAgentUuid && agentIdentityUuidInput) {
+  btnCopyAgentUuid.addEventListener('click', () => {
+    copyTextToClipboard(agentIdentityUuidInput.value, 'Agent UUIDv4', btnCopyAgentUuid);
+  });
+}
+if (btnRegenerateAgentUuid && agentIdentityUuidInput) {
+  btnRegenerateAgentUuid.addEventListener('click', async () => {
+    const ok = await showModalConfirm({
+      title: 'Generate New Agent UUIDv4?',
+      badge: 'Identity',
+      message:
+        'Generating a new Agent UUIDv4 will change your immutable owner ID for future saves and exports.\n\nContinue?',
+      confirmText: 'Generate New UUID'
+    });
+    if (ok) {
+      agentIdentityUuidInput.value = generateTrackingGuid();
+    }
+  });
+}
+if (agentIdentityForm) {
+  agentIdentityForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const nextIdentity = saveAgentIdentity({
+      agentName: agentIdentityNameInput ? agentIdentityNameInput.value : '',
+      agentUuid: agentIdentityUuidInput ? agentIdentityUuidInput.value : agentIdentity.agentUuid,
+      role: agentIdentityRoleSelect ? agentIdentityRoleSelect.value : 'agent',
+      defaultView: agentIdentityDefaultViewSelect ? agentIdentityDefaultViewSelect.value : 'daily-tracker'
+    });
+    if (agentIdentityModal) agentIdentityModal.classList.remove('open');
+    if (teamRootDirHandle) {
+      await writeStartupWorkspaceConfigJson().catch(() => {});
+    }
+    const roleLbl = getAgentRoleDisplayLabel(nextIdentity.role);
+    showToast(
+      `Saved Agent Identity: ${nextIdentity.agentName || 'Unnamed'} (${roleLbl} • ${nextIdentity.defaultView}).`,
+      'success'
+    );
+  });
+}
+
+// --- B. Hidden TrackerConfig Workbook Worksheet Read / Write (Queue #2) ---
+function findTrackerConfigWorksheet(wb = workbook) {
+  if (!wb || typeof wb.eachSheet !== 'function') return null;
+  let found = null;
+  wb.eachSheet((ws) => {
+    const lower = String(ws.name || '').trim().toLowerCase();
+    if (lower === 'trackerconfig' || lower === 'tracker config') {
+      found = ws;
+    }
+  });
+  return found;
+}
+
+function readTrackerConfigSheetFromWorkbook(wb, fileName) {
+  activeWorkbookTrackerConfig = {};
+  const ws = findTrackerConfigWorksheet(wb);
+  if (!ws) return activeWorkbookTrackerConfig;
+
+  ws.state = 'hidden';
+  const cfg = {};
+  ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (rowNumber === 1) return;
+    const key = cellText(row, 1);
+    const val = cellText(row, 2);
+    if (key) {
+      cfg[key] = val;
+    }
+  });
+  activeWorkbookTrackerConfig = cfg;
+
+  // Non-destructive hydration when local profile settings are blank / unconfigured
+  if (!agentIdentity.agentName && cfg.agentName) {
+    const updates = { agentName: cfg.agentName };
+    if (cfg.agentUuid && UUID_REGEX.test(cfg.agentUuid.trim())) {
+      updates.agentUuid = cfg.agentUuid;
+    }
+    if (cfg.agentRole && VALID_AGENT_ROLES.includes(cfg.agentRole.trim().toLowerCase())) {
+      updates.role = cfg.agentRole;
+    }
+    if (cfg.defaultView && VALID_DEFAULT_VIEWS.includes(cfg.defaultView.trim().toLowerCase())) {
+      updates.defaultView = cfg.defaultView;
+    }
+    saveAgentIdentity(updates);
+  }
+
+  if (fileName && cfg.schemaOverrideJson && !getSavedSchemaOverrideForWorkbook(fileName, activeProfileId)) {
+    try {
+      const parsedSchema = JSON.parse(cfg.schemaOverrideJson);
+      if (parsedSchema && typeof parsedSchema === 'object' && !Array.isArray(parsedSchema)) {
+        saveSchemaOverrideForWorkbook(fileName, parsedSchema, activeProfileId);
+      }
+    } catch (_) { /* ignore malformed JSON */ }
+  }
+
+  if (cfg.formLayoutKey && cfg.formLayoutJson) {
+    try {
+      const parsedLayout = JSON.parse(cfg.formLayoutJson);
+      if (parsedLayout && typeof parsedLayout === 'object' && (!formLayoutsStore || !formLayoutsStore[cfg.formLayoutKey])) {
+        if (!formLayoutsStore || typeof formLayoutsStore !== 'object') formLayoutsStore = {};
+        formLayoutsStore[cfg.formLayoutKey] = parsedLayout;
+        saveFormLayoutsStore();
+      }
+    } catch (_) { /* ignore */ }
+  }
+
+  if (cfg.tableColWidthsKey && cfg.tableColWidthsJson) {
+    try {
+      const parsedWidths = JSON.parse(cfg.tableColWidthsJson);
+      if (parsedWidths && typeof parsedWidths === 'object' && (!tableColWidthsStore || !tableColWidthsStore[cfg.tableColWidthsKey])) {
+        if (!tableColWidthsStore || typeof tableColWidthsStore !== 'object') tableColWidthsStore = {};
+        tableColWidthsStore[cfg.tableColWidthsKey] = parsedWidths;
+        if (typeof saveTableColWidthsStore === 'function') saveTableColWidthsStore();
+      }
+    } catch (_) { /* ignore */ }
+  }
+
+  // Hydrate explicit Ledger ID binding if present in TrackerConfig and not yet bound locally
+  if (cfg.ledgerId && UUID_REGEX.test(cfg.ledgerId.trim())) {
+    const cleanLid = cfg.ledgerId.trim().toLowerCase();
+    const cleanLname = String(cfg.ledgerName || '').trim();
+    const prof = getActiveTrackerProfile();
+    if (prof && !prof.ledgerId) {
+      prof.ledgerId = cleanLid;
+      prof.ledgerName = cleanLname;
+      persistTrackerProfiles();
+    }
+    if (!activeLedgerManifest || !activeLedgerManifest.ledgerId) {
+      activeLedgerManifest = { ledgerId: cleanLid, ledgerName: cleanLname };
+    }
+  }
+
+  return cfg;
+}
+
+function syncTrackerConfigSheetBeforeSave(wb = workbook) {
+  if (!wb || !workingFileHandle) return;
+  let ws = findTrackerConfigWorksheet(wb);
+  if (!ws) {
+    ws = wb.addWorksheet('TrackerConfig', { state: 'hidden' });
+  }
+  ws.state = 'hidden';
+  ws.getColumn(1).width = 28;
+  ws.getColumn(2).width = 68;
+  ws.getColumn(3).width = 24;
+
+  const headerRow = ws.getRow(1);
+  headerRow.height = 20;
+  ['Setting Key', 'Setting Value', 'Updated At'].forEach((hdr, i) => {
+    const cell = headerRow.getCell(i + 1);
+    cell.value = hdr;
+    cell.font = { bold: true, color: { argb: 'FFF8FAFC' }, size: 10 };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+  });
+  headerRow.commit();
+
+  const wbName = workingFileHandle.name;
+  const activeProf = getActiveTrackerProfile();
+  const savedSchemaOverride = getSavedSchemaOverrideForWorkbook(wbName, activeProfileId);
+  const layoutKey = typeof getActiveFormLayoutSchemaKey === 'function' ? getActiveFormLayoutSchemaKey() : '';
+  const layoutVal = (layoutKey && formLayoutsStore && formLayoutsStore[layoutKey]) ? formLayoutsStore[layoutKey] : null;
+  const widthKey = typeof getActiveTrackerTableColWidthsKey === 'function' ? getActiveTrackerTableColWidthsKey() : '';
+  const widthVal = (widthKey && tableColWidthsStore && tableColWidthsStore[widthKey]) ? tableColWidthsStore[widthKey] : null;
+  const nowIso = new Date().toISOString();
+
+  const kvPairs = [
+    ['schemaVersion', 'TrackerUI_WorkbookConfig_v1'],
+    ['appVersion', APP_VERSION],
+    ['agentUuid', agentIdentity.agentUuid || ''],
+    ['agentName', agentIdentity.agentName || ''],
+    ['agentRole', agentIdentity.role || 'agent'],
+    ['defaultView', agentIdentity.defaultView || 'daily-tracker'],
+    ['profileId', activeProfileId || DEFAULT_TRACKER_PROFILE_ID],
+    ['profileName', activeProf ? activeProf.name : 'Daily Tracker'],
+    ['ledgerId', typeof getEffectiveActiveLedgerId === 'function' ? getEffectiveActiveLedgerId() : ''],
+    ['ledgerName', typeof getEffectiveActiveLedgerName === 'function' ? getEffectiveActiveLedgerName() : ''],
+    ['workbookName', wbName],
+    ['mirrorEnabled', String(isActiveProfileMirrorEnabled())],
+    ['jsonMirrorEnabled', String(isActiveProfileJsonMirrorEnabled())],
+    ['schemaOverrideJson', savedSchemaOverride ? JSON.stringify(savedSchemaOverride) : ''],
+    ['formLayoutKey', layoutKey],
+    ['formLayoutJson', layoutVal ? JSON.stringify(layoutVal) : ''],
+    ['tableColWidthsKey', widthKey],
+    ['tableColWidthsJson', widthVal ? JSON.stringify(widthVal) : '']
+  ];
+
+  kvPairs.forEach(([k, v], idx) => {
+    const r = ws.getRow(idx + 2);
+    r.getCell(1).value = k;
+    r.getCell(2).value = v;
+    r.getCell(3).value = nowIso;
+    r.commit();
+  });
+
+  const maxExisting = ws.rowCount || 0;
+  for (let rIdx = kvPairs.length + 2; rIdx <= maxExisting; rIdx++) {
+    const r = ws.getRow(rIdx);
+    r.getCell(1).value = null;
+    r.getCell(2).value = null;
+    r.getCell(3).value = null;
+    r.commit();
+  }
+  activeWorkbookTrackerConfig = Object.fromEntries(kvPairs);
+}
+
+// --- C. Rolling Daily, Pre-Version & Pre-Action Backups (_Backups/) (Queue #1) ---
+const BACKUP_DAILY_RETENTION = 7;
+const BACKUP_PRE_VERSION_RETENTION = 3;
+const BACKUP_PRE_ACTION_RETENTION = 3;
+const BACKUP_MANUAL_RETENTION = 5;
+
+function sanitizeBackupBaseName(fileName) {
+  return String(fileName || 'Tracker')
+    .replace(/\.xlsx$/i, '')
+    .replace(/\s*\(view only\)\s*$/i, '')
+    .replace(/[<>:"/\\|?*]+/g, '_')
+    .trim() || 'Tracker';
+}
+
+function getLocalDateStamp(dt = new Date()) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getLocalDateTimeStamp(dt = new Date()) {
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  const ss = String(dt.getSeconds()).padStart(2, '0');
+  return `${getLocalDateStamp(dt)}_${hh}${mm}${ss}`;
+}
+
+async function computeBufferSha256Hex(arrayBuffer) {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.subtle.digest === 'function') {
+      const digest = await crypto.subtle.digest('SHA-256', arrayBuffer);
+      return Array.from(new Uint8Array(digest))
+        .map(b => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch (_) { /* fallback below */ }
+  const u8 = new Uint8Array(arrayBuffer);
+  return `crc32_${crc32Bytes(u8).toString(16)}_${u8.length}`;
+}
+
+function loadBackupHashesMap() {
+  return loadSavedJsonMapFromStorage(BACKUP_HASHES_STORAGE_KEY);
+}
+
+function saveBackupHashesMap(mapObj) {
+  try {
+    localStorage.setItem(BACKUP_HASHES_STORAGE_KEY, JSON.stringify(mapObj || {}));
+  } catch (_) { /* ignore */ }
+}
+
+function loadWorkbookLastVersionMap() {
+  return loadSavedJsonMapFromStorage(WORKBOOK_LAST_VERSION_STORAGE_KEY);
+}
+
+function saveWorkbookLastVersionMap(mapObj) {
+  try {
+    localStorage.setItem(WORKBOOK_LAST_VERSION_STORAGE_KEY, JSON.stringify(mapObj || {}));
+  } catch (_) { /* ignore */ }
+}
+
+function markWorkbookRecordedVersion(fileName, versionStr = APP_VERSION) {
+  if (!fileName) return;
+  const map = loadWorkbookLastVersionMap();
+  const key = `${activeProfileId || DEFAULT_TRACKER_PROFILE_ID}::${String(fileName).trim().toLowerCase()}`;
+  map[key] = versionStr;
+  saveWorkbookLastVersionMap(map);
+}
+
+async function resolveBackupsDirectoryHandle({ create = true } = {}) {
+  if (backupsDirHandle) return backupsDirHandle;
+  if (!parentDirHandle) return null;
+  try {
+    return await parentDirHandle.getDirectoryHandle('_Backups', { create });
+  } catch (_) {
+    return null;
+  }
+}
+
+async function pruneBackupDirectoryFiles(dirHandle, wbBaseName, categoryPrefix, keepCount) {
+  if (!dirHandle || !wbBaseName || !categoryPrefix || keepCount < 1) return;
+  try {
+    const expectedPrefix = `${wbBaseName}__backup__${categoryPrefix}`.toLowerCase();
+    const matches = [];
+    for await (const entry of dirHandle.values()) {
+      if (entry.kind !== 'file') continue;
+      const lower = entry.name.toLowerCase();
+      if (lower.startsWith(expectedPrefix) && lower.endsWith('.xlsx')) {
+        let lastModified = 0;
+        try {
+          const f = await entry.getFile();
+          lastModified = f.lastModified || 0;
+        } catch (_) { /* ignore */ }
+        matches.push({ name: entry.name, lastModified });
+      }
+    }
+    if (matches.length <= keepCount) return;
+    matches.sort((a, b) => (b.lastModified - a.lastModified) || b.name.localeCompare(a.name));
+    const toRemove = matches.slice(keepCount);
+    for (const oldFile of toRemove) {
+      try {
+        await dirHandle.removeEntry(oldFile.name);
+      } catch (_) { /* ignore */ }
+    }
+  } catch (err) {
+    console.warn('Could not prune backup ring buffer:', err);
+  }
+}
+
+async function createWorkbookBackupSnapshot(category = 'manual', { customTag = '', sourceBuffer = null, fileName = null, silent = true } = {}) {
+  const targetName = fileName || (workingFileHandle ? workingFileHandle.name : '');
+  if (!targetName) return null;
+
+  const dirHandle = await resolveBackupsDirectoryHandle({ create: true });
+  if (!dirHandle) return null;
+
+  let buf = sourceBuffer;
+  if (!buf && workingFileHandle) {
+    try {
+      const f = await workingFileHandle.getFile();
+      buf = await f.arrayBuffer();
+    } catch (_) {
+      if (workbook) {
+        buf = await serializeWorkbookBuffer();
+      }
+    }
+  }
+  if (!buf) return null;
+
+  const wbBase = sanitizeBackupBaseName(targetName);
+  const hashHex = await computeBufferSha256Hex(buf);
+  const hashesMap = loadBackupHashesMap();
+  const hashScopeKey = `${activeProfileId || DEFAULT_TRACKER_PROFILE_ID}::${wbBase.toLowerCase()}`;
+
+  let backupFileName = '';
+  let prunePrefix = '';
+  let keepCount = BACKUP_PRE_ACTION_RETENTION;
+
+  if (category === 'daily') {
+    const dateStamp = getLocalDateStamp();
+    backupFileName = `${wbBase}__backup__daily_${dateStamp}.xlsx`;
+    prunePrefix = 'daily_';
+    keepCount = BACKUP_DAILY_RETENTION;
+
+    const prevDaily = hashesMap[hashScopeKey];
+    if (prevDaily && prevDaily.hash === hashHex) {
+      let existingFilePresent = false;
+      try {
+        await dirHandle.getFileHandle(prevDaily.fileName || backupFileName, { create: false });
+        existingFilePresent = true;
+      } catch (_) {
+        existingFilePresent = false;
+      }
+      if (existingFilePresent) {
+        return { skipped: true, reason: 'unchanged', fileName: prevDaily.fileName || backupFileName };
+      }
+    }
+  } else if (category === 'pre-version') {
+    const tag = String(customTag || 'pre-version').replace(/[^a-zA-Z0-9._-]+/g, '_');
+    backupFileName = `${wbBase}__backup__${tag}_${getLocalDateTimeStamp()}.xlsx`;
+    prunePrefix = 'pre-version';
+    keepCount = BACKUP_PRE_VERSION_RETENTION;
+  } else if (category === 'manual') {
+    backupFileName = `${wbBase}__backup__manual_${getLocalDateTimeStamp()}.xlsx`;
+    prunePrefix = 'manual_';
+    keepCount = BACKUP_MANUAL_RETENTION;
+  } else {
+    const safeCat = String(category || 'pre-action').replace(/[^a-zA-Z0-9._-]+/g, '-');
+    backupFileName = `${wbBase}__backup__${safeCat}_${getLocalDateTimeStamp()}.xlsx`;
+    prunePrefix = `${safeCat}_`;
+    keepCount = BACKUP_PRE_ACTION_RETENTION;
+  }
+
+  if (typeof window !== 'undefined') {
+    window.__lastTrackerWorkbookWriteAt = Date.now();
+  }
+  try {
+    const outHandle = await dirHandle.getFileHandle(backupFileName, { create: true });
+    const writable = await outHandle.createWritable();
+    await writable.write(buf);
+    await writable.close();
+    if (typeof window !== 'undefined') {
+      window.__lastTrackerWorkbookWriteAt = Date.now();
+    }
+
+    if (category === 'daily') {
+      hashesMap[hashScopeKey] = {
+        date: getLocalDateStamp(),
+        hash: hashHex,
+        fileName: backupFileName
+      };
+      saveBackupHashesMap(hashesMap);
+    }
+
+    await pruneBackupDirectoryFiles(dirHandle, wbBase, prunePrefix, keepCount);
+    return { skipped: false, fileName: backupFileName, hash: hashHex, size: buf.byteLength || 0 };
+  } catch (err) {
+    console.warn(`Backup snapshot (${category}) failed:`, err);
+    if (!silent) {
+      await showModalAlert({
+        title: 'Backup Snapshot Error',
+        message: 'Could not write backup snapshot: ' + err.message,
+        variant: 'danger'
+      });
+    }
+    return null;
+  }
+}
+
+async function ensureDailyWorkbookBackup({ fileName = null, sourceBuffer = null } = {}) {
+  return await createWorkbookBackupSnapshot('daily', { fileName, sourceBuffer, silent: true });
+}
+
+async function maybeCapturePreVersionUpgradeBackup(fileHandle) {
+  if (!fileHandle) return null;
+  const verMap = loadWorkbookLastVersionMap();
+  const verKey = `${activeProfileId || DEFAULT_TRACKER_PROFILE_ID}::${String(fileHandle.name).trim().toLowerCase()}`;
+  const sheetPrevVer = (activeWorkbookTrackerConfig && activeWorkbookTrackerConfig.appVersion)
+    ? String(activeWorkbookTrackerConfig.appVersion).trim()
+    : '';
+  const recordedVer = verMap[verKey] || sheetPrevVer;
+  const effectivePrevVer = recordedVer || 'pre-v1.20.0';
+  if (effectivePrevVer === APP_VERSION) return null;
+
+  try {
+    const diskFile = await fileHandle.getFile();
+    const diskBuf = await diskFile.arrayBuffer();
+    const res = await createWorkbookBackupSnapshot('pre-version', {
+      customTag: `pre-version_${effectivePrevVer}_to_${APP_VERSION}`,
+      sourceBuffer: diskBuf,
+      fileName: fileHandle.name,
+      silent: true
+    });
+    verMap[verKey] = APP_VERSION;
+    saveWorkbookLastVersionMap(verMap);
+    return res;
+  } catch (err) {
+    console.warn('Pre-version upgrade backup skipped:', err);
+    return null;
+  }
+}
+
+function parseBackupEntryMetadata(fileName) {
+  const m = String(fileName || '').match(/^(.*?)__backup__([a-z0-9._-]+)_(\d{4}-\d{2}-\d{2}(?:_\d{6})?)\.xlsx$/i);
+  if (!m) {
+    return {
+      wbBase: sanitizeBackupBaseName(fileName),
+      rawTag: 'snapshot',
+      typeLabel: 'Snapshot',
+      badgeClass: 'backup-manual',
+      stampLabel: ''
+    };
+  }
+  const wbBase = m[1];
+  const rawTag = m[2].toLowerCase();
+  const stampLabel = m[3].replace('_', ' ');
+  let typeLabel = 'Snapshot';
+  let badgeClass = 'backup-manual';
+  if (rawTag === 'daily') {
+    typeLabel = 'Daily';
+    badgeClass = 'backup-daily';
+  } else if (rawTag.startsWith('pre-version')) {
+    typeLabel = 'Version Guard';
+    badgeClass = 'backup-version';
+  } else if (rawTag === 'pre-rollover') {
+    typeLabel = 'Pre-Rollover';
+    badgeClass = 'backup-action';
+  } else if (rawTag === 'pre-delete') {
+    typeLabel = 'Pre-Delete';
+    badgeClass = 'backup-action';
+  } else if (rawTag === 'pre-tab-delete') {
+    typeLabel = 'Pre-Tab Delete';
+    badgeClass = 'backup-action';
+  } else if (rawTag === 'pre-restore') {
+    typeLabel = 'Pre-Restore';
+    badgeClass = 'backup-action';
+  } else if (rawTag === 'manual') {
+    typeLabel = 'Manual';
+    badgeClass = 'backup-manual';
+  }
+  return { wbBase, rawTag, typeLabel, badgeClass, stampLabel };
+}
+
+function formatBackupFileSize(bytes) {
+  const num = Number(bytes) || 0;
+  if (num < 1024) return `${num} B`;
+  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+  return `${(num / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+let currentBackupEntriesCache = [];
+
+async function scanBackupSnapshotsList() {
+  const dirHandle = await resolveBackupsDirectoryHandle({ create: false });
+  if (!dirHandle) {
+    currentBackupEntriesCache = [];
+    return [];
+  }
+  const list = [];
+  for await (const entry of dirHandle.values()) {
+    if (entry.kind !== 'file') continue;
+    if (!entry.name.toLowerCase().endsWith('.xlsx') || entry.name.startsWith('~$')) continue;
+    try {
+      const f = await entry.getFile();
+      const meta = parseBackupEntryMetadata(entry.name);
+      list.push({
+        name: entry.name,
+        handle: entry,
+        size: f.size || 0,
+        lastModified: f.lastModified || 0,
+        ...meta
+      });
+    } catch (_) { /* ignore unreadable */ }
+  }
+  list.sort((a, b) => (b.lastModified - a.lastModified) || b.name.localeCompare(a.name));
+  currentBackupEntriesCache = list;
+  return list;
+}
+
+function renderBackupRestoreTable() {
+  if (!backupRestoreTableBody) return;
+  const showAll = Boolean(chkBackupShowAllWorkbooks && chkBackupShowAllWorkbooks.checked);
+  const activeBase = workingFileHandle ? sanitizeBackupBaseName(workingFileHandle.name).toLowerCase() : '';
+  const visible = currentBackupEntriesCache.filter(item => {
+    if (showAll || !activeBase) return true;
+    return item.wbBase.toLowerCase() === activeBase;
+  });
+
+  if (backupListStatsText) {
+    backupListStatsText.textContent = `${visible.length} of ${currentBackupEntriesCache.length} backup(s)`;
+  }
+
+  if (visible.length === 0) {
+    backupRestoreTableBody.innerHTML =
+      '<tr><td colspan="5" class="empty-table-cell">No backup snapshots found yet in <code>_Backups/</code>. Click <strong>📸 Snapshot Now</strong> or save changes to generate one automatically.</td></tr>';
+    return;
+  }
+
+  backupRestoreTableBody.innerHTML = visible.map((item) => {
+    const dtStr = item.lastModified
+      ? new Date(item.lastModified).toLocaleString()
+      : (item.stampLabel || 'Unknown');
+    return `
+      <tr>
+        <td><span class="backup-type-badge ${item.badgeClass}">${escapeHtml(item.typeLabel)}</span></td>
+        <td><code>${escapeHtml(item.name)}</code></td>
+        <td style="white-space:nowrap;">${escapeHtml(dtStr)}</td>
+        <td style="white-space:nowrap;">${escapeHtml(formatBackupFileSize(item.size))}</td>
+        <td class="backup-actions-cell">
+          <button type="button" class="btn-primary btn-sm btn-restore-backup" data-backup-name="${escapeHtml(item.name)}" title="Restore this snapshot over the active workbook (captures a Pre-Restore backup first)">⏪ Restore</button>
+          <button type="button" class="btn-dock-secondary btn-sm btn-download-backup" data-backup-name="${escapeHtml(item.name)}" title="Download a copy of this backup .xlsx file">⬇️</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function openBackupRestoreModal() {
+  closeToolsMenu();
+  if (!backupRestoreModal) return;
+  if (!parentDirHandle && !backupsDirHandle) {
+    return showModalAlert({
+      title: 'Select Agent Folder First',
+      message: 'Please connect your Agent Folder before viewing or restoring backups.'
+    });
+  }
+  if (backupFolderBadge) {
+    const bkpFolderLabel = backupsDirHandle
+      ? `${backupsDirHandle.name}/`
+      : `${parentDirHandle ? parentDirHandle.name : ''}/_Backups/`;
+    backupFolderBadge.textContent = bkpFolderLabel;
+  }
+  if (backupRestoreSubtitle) {
+    backupRestoreSubtitle.textContent = workingFileHandle
+      ? `Snapshots for "${workingFileHandle.name}" (and folder history)`
+      : 'Snapshots stored in _Backups/';
+  }
+  if (btnCaptureManualBackup) {
+    btnCaptureManualBackup.disabled = !workingFileHandle;
+  }
+  backupRestoreModal.classList.add('open');
+  if (backupRestoreTableBody) {
+    backupRestoreTableBody.innerHTML = '<tr><td colspan="5" class="empty-table-cell">Scanning _Backups/...</td></tr>';
+  }
+  await scanBackupSnapshotsList();
+  renderBackupRestoreTable();
+}
+
+async function restoreWorkbookFromBackupEntry(entry) {
+  if (!entry || !entry.handle) return;
+  if (typeof isLockedByOtherTab !== 'undefined' && isLockedByOtherTab) {
+    if (typeof ensureActiveTabLockBeforeWrite === 'function') {
+      await ensureActiveTabLockBeforeWrite('restore a workbook backup');
+    }
+    return;
+  }
+
+  const targetFileName = workingFileHandle
+    ? workingFileHandle.name
+    : `${entry.wbBase}.xlsx`;
+  const confirmed = await showModalConfirm({
+    title: '⏪ Restore Workbook from Backup?',
+    badge: targetFileName,
+    message:
+      `Restore "${entry.name}" into "${targetFileName}"?\n\n` +
+      `TrackerUI will capture a Pre-Restore safety snapshot of your current file first, then overwrite "${targetFileName}" and sync the (VIEW ONLY) mirror.`,
+    confirmText: '⏪ Restore Backup Now',
+    variant: 'danger'
+  });
+  if (!confirmed) return;
+
+  const runRestore = async () => {
+    try {
+      const backupFile = await entry.handle.getFile();
+      const backupBuf = await backupFile.arrayBuffer();
+
+      let targetHandle = workingFileHandle;
+      if (!targetHandle && parentDirHandle) {
+        targetHandle = await parentDirHandle.getFileHandle(targetFileName, { create: true });
+        workingFileHandle = targetHandle;
+      }
+      if (!targetHandle) {
+        throw new Error('No target working file or Agent Folder available.');
+      }
+
+      // Safety snapshot before overwriting
+      await createWorkbookBackupSnapshot('pre-restore', { fileName: targetHandle.name, silent: true });
+
+      if (typeof window !== 'undefined') {
+        window.__trackerDiskWriteInFlight = true;
+        window.__lastTrackerWorkbookWriteAt = Date.now();
+      }
+      try {
+        const writable = await targetHandle.createWritable();
+        await writable.write(backupBuf);
+        await writable.close();
+        if (typeof window !== 'undefined') {
+          window.__lastTrackerWorkbookWriteAt = Date.now();
+        }
+      } finally {
+        if (typeof window !== 'undefined') {
+          window.__trackerDiskWriteInFlight = false;
+          window.__lastTrackerWorkbookWriteAt = Date.now();
+        }
+      }
+
+      if (typeof scratchPendingEdits !== 'undefined') scratchPendingEdits.clear();
+      if (typeof scratchPendingFills !== 'undefined') scratchPendingFills.clear();
+      if (typeof scratchPendingColWidths !== 'undefined') scratchPendingColWidths.clear();
+      const stagedKey = getStagedPrimarySaveIDBKey(targetHandle.name, activeProfileId);
+      await deleteHandleFromIDB(stagedKey);
+      clearPrimarySaveRetryUI();
+
+      await attemptMirrorWrite(backupBuf, false);
+      if (backupRestoreModal) backupRestoreModal.classList.remove('open');
+      await scanDirectoryAndLoadWorkbooks(targetHandle.name);
+      showToast(`✅ Restored "${targetHandle.name}" from "${entry.name}".`, 'success');
+    } catch (err) {
+      console.error('Restore backup error:', err);
+      await showModalAlert({
+        title: 'Backup Restore Error',
+        message: 'Could not restore backup: ' + err.message,
+        variant: 'danger'
+      });
+    }
+  };
+
+  if (typeof saveWorkbookMutexPromise === 'undefined') {
+    return runRestore();
+  }
+  const nextPromise = saveWorkbookMutexPromise.then(runRestore, runRestore);
+  saveWorkbookMutexPromise = nextPromise.catch(() => {});
+  return nextPromise;
+}
+
+if (btnOpenBackupRestore) {
+  btnOpenBackupRestore.addEventListener('click', openBackupRestoreModal);
+}
+if (btnCloseBackupRestore) {
+  btnCloseBackupRestore.addEventListener('click', () => {
+    if (backupRestoreModal) backupRestoreModal.classList.remove('open');
+  });
+}
+if (backupRestoreModal) {
+  backupRestoreModal.addEventListener('click', (e) => {
+    if (e.target === backupRestoreModal) backupRestoreModal.classList.remove('open');
+  });
+}
+if (btnRefreshBackupList) {
+  btnRefreshBackupList.addEventListener('click', async () => {
+    await scanBackupSnapshotsList();
+    renderBackupRestoreTable();
+  });
+}
+if (chkBackupShowAllWorkbooks) {
+  chkBackupShowAllWorkbooks.addEventListener('change', renderBackupRestoreTable);
+}
+if (btnCaptureManualBackup) {
+  btnCaptureManualBackup.addEventListener('click', async () => {
+    if (!workingFileHandle) return;
+    btnCaptureManualBackup.disabled = true;
+    try {
+      const buf = workbook ? await serializeWorkbookBuffer() : null;
+      const res = await createWorkbookBackupSnapshot('manual', {
+        fileName: workingFileHandle.name,
+        sourceBuffer: buf,
+        silent: false
+      });
+      if (res && res.fileName) {
+        await scanBackupSnapshotsList();
+        renderBackupRestoreTable();
+        showToast(`📸 Captured snapshot "${res.fileName}".`, 'success');
+      }
+    } finally {
+      btnCaptureManualBackup.disabled = !workingFileHandle;
+    }
+  });
+}
+if (backupRestoreTableBody) {
+  backupRestoreTableBody.addEventListener('click', async (e) => {
+    const restoreBtn = e.target.closest('.btn-restore-backup');
+    if (restoreBtn && restoreBtn.dataset.backupName) {
+      const found = currentBackupEntriesCache.find(x => x.name === restoreBtn.dataset.backupName);
+      if (found) await restoreWorkbookFromBackupEntry(found);
+      return;
+    }
+    const dlBtn = e.target.closest('.btn-download-backup');
+    if (dlBtn && dlBtn.dataset.backupName) {
+      const found = currentBackupEntriesCache.find(x => x.name === dlBtn.dataset.backupName);
+      if (found && found.handle) {
+        try {
+          const f = await found.handle.getFile();
+          const url = URL.createObjectURL(f);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = found.name;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+        } catch (err) {
+          showToast('Could not download backup: ' + err.message, 'danger');
+        }
+      }
+    }
+  });
+}
+
+// --- D. Team Root Directory Auto-Scaffolding & Startup .json Config (Queue #3) ---
+async function writeStartupWorkspaceConfigJson() {
+  const payloadJson = JSON.stringify(buildWorkspaceConfigPayload({ includeDirectoryDescriptors: true }), null, 2);
+  let wrote = false;
+  if (typeof window !== 'undefined') {
+    window.__lastTrackerWorkbookWriteAt = Date.now();
+  }
+  if (teamRootDirHandle) {
+    try {
+      const cfgDir = await teamRootDirHandle.getDirectoryHandle('_Config', { create: true });
+      const cfgFile = await cfgDir.getFileHandle('trackerui-config.json', { create: true });
+      const writable = await cfgFile.createWritable();
+      await writable.write(payloadJson);
+      await writable.close();
+      wrote = true;
+    } catch (err) {
+      console.warn('Could not write _Config/trackerui-config.json:', err);
+    }
+  }
+  if (parentDirHandle) {
+    try {
+      const stateDir = await parentDirHandle.getDirectoryHandle('_State', { create: true });
+      const stateCfg = await stateDir.getFileHandle('trackerui-config.json', { create: true });
+      const writable = await stateCfg.createWritable();
+      await writable.write(payloadJson);
+      await writable.close();
+      wrote = true;
+    } catch (err) {
+      console.warn('Could not write _State/trackerui-config.json:', err);
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.__lastTrackerWorkbookWriteAt = Date.now();
+  }
+  return wrote;
+}
+
+async function checkAndLoadStartupWorkspaceConfigJson({ fromHandle = null } = {}) {
+  const tryReadConfigFromDir = async (dirHandle, subDirName, fileName) => {
+    if (!dirHandle) return null;
+    try {
+      const targetDir = subDirName
+        ? await dirHandle.getDirectoryHandle(subDirName, { create: false })
+        : dirHandle;
+      const fh = await targetDir.getFileHandle(fileName, { create: false });
+      const file = await fh.getFile();
+      return JSON.parse(await file.text());
+    } catch (_) {
+      return null;
+    }
+  };
+
+  let parsed = null;
+  if (teamRootDirHandle) {
+    parsed = await tryReadConfigFromDir(teamRootDirHandle, '_Config', 'trackerui-config.json');
+  }
+  if (!parsed && (fromHandle || parentDirHandle)) {
+    const baseDir = fromHandle || parentDirHandle;
+    parsed =
+      (await tryReadConfigFromDir(baseDir, '_State', 'trackerui-config.json')) ||
+      (await tryReadConfigFromDir(baseDir, '_Config', 'trackerui-config.json')) ||
+      (await tryReadConfigFromDir(baseDir, null, 'trackerui-config.json'));
+  }
+  if (!parsed) return false;
+
+  try {
+    await applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck: true, reloadWorkbook: false });
+    return true;
+  } catch (err) {
+    console.warn('Startup trackerui-config.json skipped:', err);
+    return false;
+  }
+}
+
+async function scaffoldTeamRootDirectoryInteractive() {
+  closeToolsMenu();
+  if (typeof window.showDirectoryPicker !== 'function') {
+    return showModalAlert({
+      title: 'Browser Not Supported',
+      message: 'Your browser does not support showDirectoryPicker. Please use Google Chrome in Desktop Mode.'
+    });
+  }
+
+  let agentFolderLabel = agentIdentity.agentName;
+  if (!agentFolderLabel) {
+    const enteredName = await showModalPrompt({
+      title: '🆔 Enter Your Agent Name First',
+      badge: 'Team Root Setup',
+      message:
+        'Enter your Agent Name so TrackerUI can create your personal workspace folder under Agents/<AgentName>/ and store your identity in _Config/trackerui-config.json:',
+      inputLabel: 'Agent Name',
+      placeholder: 'e.g., Jane Doe',
+      confirmText: 'Continue & Pick Team Root Folder'
+    });
+    if (!enteredName) return;
+    agentFolderLabel = String(enteredName).replace(/\s+/g, ' ').trim();
+    saveAgentIdentity({ agentName: agentFolderLabel });
+  }
+
+  const safeAgentFolder = agentFolderLabel.replace(/[<>:"/\\|?*]+/g, '_').trim() || 'DefaultAgent';
+
+  let rootHandle = null;
+  try {
+    rootHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+  } catch (err) {
+    if (err.name !== 'AbortError') {
+      await showModalAlert({
+        title: 'Team Root Selection Error',
+        message: err.message,
+        variant: 'danger'
+      });
+    }
+    return;
+  }
+
+  try {
+    // Pre-flight read-only inspection to prevent nesting inside Agents/, an individual agent folder, or a reserved subfolder
+    const rootNameTrimmed = String(rootHandle.name || '').trim();
+    const rootNameLower = rootNameTrimmed.toLowerCase();
+    const reservedSubfolderRegex = /^_(config|templates|viewonly_json|sharedqueue|ledger|backups|state|inbox)$/i;
+
+    if (rootNameLower === 'agents' || reservedSubfolderRegex.test(rootNameTrimmed)) {
+      await showModalAlert({
+        title: '⚠️ Wrong Folder Level Selected',
+        badge: rootNameTrimmed,
+        message:
+          `You selected the "${rootNameTrimmed}" subfolder instead of the parent Team Root folder.\n\n` +
+          `Running Auto-Scaffold here would create nested folders like "${rootNameTrimmed}/Agents/..." and "${rootNameTrimmed}/_Config/".\n\n` +
+          `Please run Auto-Scaffold again and select the parent folder one level ABOVE "${rootNameTrimmed}" (for example, "Trackers").`,
+        variant: 'danger'
+      });
+      return;
+    }
+
+    const existingSubDirs = new Map(); // lowerName -> originalName
+    let directXlsxCount = 0;
+    for await (const entry of rootHandle.values()) {
+      if (entry.kind === 'directory') {
+        existingSubDirs.set(entry.name.toLowerCase(), entry.name);
+      } else if (entry.kind === 'file' && entry.name.toLowerCase().endsWith('.xlsx') && !entry.name.startsWith('~$')) {
+        directXlsxCount++;
+      }
+    }
+
+    if (directXlsxCount > 0 || existingSubDirs.has('_backups') || existingSubDirs.has('_state')) {
+      const clues = [];
+      if (directXlsxCount > 0) clues.push(`${directXlsxCount} .xlsx workbook(s)`);
+      if (existingSubDirs.has('_backups')) clues.push('_Backups/');
+      if (existingSubDirs.has('_state')) clues.push('_State/');
+      await showModalAlert({
+        title: '⚠️ Individual Agent Folder Detected',
+        badge: rootNameTrimmed,
+        message:
+          `"${rootNameTrimmed}" looks like an individual agent's workbook folder (found ${clues.join(', ')}) rather than the shared Team Root folder.\n\n` +
+          `No folders were created. Please run Auto-Scaffold again and select the top-level Team Root folder (e.g., "Trackers" above "Agents/").`,
+        variant: 'danger'
+      });
+      return;
+    }
+
+    const canonicalFolders = ['_Config', '_Templates', '_ViewOnly_JSON', '_SharedQueue', '_Ledger', 'Agents'];
+    const presentFolders = canonicalFolders.filter(f => existingSubDirs.has(f.toLowerCase()));
+    const missingFolders = canonicalFolders.filter(f => !existingSubDirs.has(f.toLowerCase()));
+
+    let existingAgentFolderFound = false;
+    if (existingSubDirs.has('agents')) {
+      try {
+        const agentsCheckDir = await rootHandle.getDirectoryHandle('Agents', { create: false });
+        await agentsCheckDir.getDirectoryHandle(safeAgentFolder, { create: false });
+        existingAgentFolderFound = true;
+      } catch (_) { /* agent folder not yet created */ }
+    }
+
+    const summaryLines = [
+      `Selected Team Root: "${rootNameTrimmed}"`,
+      `Your Agent Folder: Agents/${safeAgentFolder} ${existingAgentFolderFound ? '(existing — will adopt)' : '(will create)'}`
+    ];
+    if (presentFolders.length > 0) {
+      summaryLines.push(`Already Present (will adopt): ${presentFolders.join(', ')}`);
+    }
+    if (missingFolders.length > 0) {
+      summaryLines.push(`Will Create: ${missingFolders.join(', ')}`);
+    } else {
+      summaryLines.push('All canonical Team Root folders already exist — will connect without overwriting.');
+    }
+
+    const proceedScaffold = await showModalConfirm({
+      title: presentFolders.length > 0 ? '📂 Connect & Complete Team Root Folder?' : '📂 Scaffold New Team Root Folder?',
+      badge: rootNameTrimmed,
+      message: summaryLines.join('\n\n'),
+      confirmText: presentFolders.length > 0 ? '✅ Confirm & Connect' : '✅ Create Folders & Connect',
+      cancelText: 'Cancel'
+    });
+    if (!proceedScaffold) return;
+
+    await rootHandle.getDirectoryHandle('_Config', { create: true });
+    const tplDir = await rootHandle.getDirectoryHandle('_Templates', { create: true });
+    await rootHandle.getDirectoryHandle('_ViewOnly_JSON', { create: true });
+    const sqDir = await rootHandle.getDirectoryHandle('_SharedQueue', { create: true });
+    await sqDir.getDirectoryHandle('items', { create: true });
+    await sqDir.getDirectoryHandle('claims', { create: true });
+    await rootHandle.getDirectoryHandle('_Ledger', { create: true });
+    const agentsParent = await rootHandle.getDirectoryHandle('Agents', { create: true });
+    const agentDir = await agentsParent.getDirectoryHandle(safeAgentFolder, { create: true });
+    const bkpDir = await agentDir.getDirectoryHandle('_Backups', { create: true });
+    await agentDir.getDirectoryHandle('_State', { create: true });
+
+    teamRootDirHandle = rootHandle;
+    cachedTeamRootDirHandle = rootHandle;
+    parentDirHandle = agentDir;
+    cachedDirHandle = agentDir;
+    templatesDirHandle = tplDir;
+    cachedTemplatesDirHandle = tplDir;
+    backupsDirHandle = bkpDir;
+    cachedBackupsDirHandle = bkpDir;
+    autoReconnectGesturePending = false;
+
+    const idbKeys = getProfileIDBKeys(activeProfileId);
+    await Promise.all([
+      saveHandleToIDB(idbKeys.teamRootKey, rootHandle),
+      saveHandleToIDB(idbKeys.agentKey, agentDir),
+      saveHandleToIDB(idbKeys.templatesKey, tplDir),
+      saveHandleToIDB(idbKeys.backupsKey, bkpDir)
+    ]);
+
+    await checkAndLoadStartupWorkspaceConfigJson({ fromHandle: rootHandle });
+    if (typeof ensureOrReadLedgerManifest === 'function') {
+      await ensureOrReadLedgerManifest(rootHandle, { createIfMissing: true });
+    }
+    if (typeof checkAndOfferBrowserWipeStateRestore === 'function') {
+      await checkAndOfferBrowserWipeStateRestore(agentDir);
+    }
+    await writeStartupWorkspaceConfigJson();
+    if (typeof writeAgentPrivateStateSnapshot === 'function') {
+      await writeAgentPrivateStateSnapshot({ silent: true }).catch(() => {});
+    }
+
+    btnReconnect.style.display = 'none';
+    btnLinkFile.style.display = 'none';
+    btnNewWorkbook.disabled = false;
+    if (btnOpenBackupRestore) btnOpenBackupRestore.disabled = false;
+
+    await scanTemplatesDirectory();
+    updateAgentDirUI();
+    updateSupervisorDirUI();
+    updateTemplatesDirUI();
+    await scanDirectoryAndLoadWorkbooks(lastSavedWorkbookName);
+    if (typeof refreshSharedQueueBadgeCount === 'function') {
+      refreshSharedQueueBadgeCount().catch(() => {});
+    }
+
+    const lidHint = (typeof getEffectiveActiveLedgerId === 'function' && getEffectiveActiveLedgerId())
+      ? ` • Ledger ${getEffectiveActiveLedgerId().slice(0, 8)}...`
+      : '';
+    showToast(
+      `📂 Scaffolded Team Root "${rootHandle.name}" → Agents/${safeAgentFolder}${lidHint}`,
+      'success'
+    );
+  } catch (err) {
+    console.error('Team Root scaffold error:', err);
+    await showModalAlert({
+      title: 'Team Root Scaffolding Failed',
+      message: 'Could not scaffold Team Root folder structure: ' + err.message,
+      variant: 'danger'
+    });
+  }
+}
+
+if (btnScaffoldTeamRoot) {
+  btnScaffoldTeamRoot.addEventListener('click', scaffoldTeamRootDirectoryInteractive);
+}
+
+// ============================================================================
+// 14. QUEUE #4: LEDGER BINDING, JSON MIRRORS, _STATE/ RECOVERY, _SHAREDQUEUE & CSV EXPORT
+// ============================================================================
+const STATE_SNAPSHOT_EXCLUDED_KEYS = new Set([
+  'trackerui_instance_heartbeat_v1',
+  'trackerui_instance_takeover_v1'
+]);
+
+let agentStateSnapshotTimer = null;
+let wipedStatePromptShownInSession = false;
+let sharedQueueModalEntries = [];
+let sharedQueueScanningInFlight = false;
+
+function getEffectiveActiveLedgerId() {
+  const prof = typeof getActiveTrackerProfile === 'function' ? getActiveTrackerProfile() : null;
+  if (prof && prof.ledgerId && UUID_REGEX.test(prof.ledgerId)) {
+    return prof.ledgerId.toLowerCase();
+  }
+  if (activeLedgerManifest && activeLedgerManifest.ledgerId && UUID_REGEX.test(activeLedgerManifest.ledgerId)) {
+    return activeLedgerManifest.ledgerId.toLowerCase();
+  }
+  if (activeWorkbookTrackerConfig && activeWorkbookTrackerConfig.ledgerId && UUID_REGEX.test(activeWorkbookTrackerConfig.ledgerId)) {
+    return activeWorkbookTrackerConfig.ledgerId.trim().toLowerCase();
+  }
+  return '';
+}
+
+function getEffectiveActiveLedgerName() {
+  const prof = typeof getActiveTrackerProfile === 'function' ? getActiveTrackerProfile() : null;
+  if (prof && prof.ledgerName) return prof.ledgerName;
+  if (activeLedgerManifest && activeLedgerManifest.ledgerName) return activeLedgerManifest.ledgerName;
+  if (activeWorkbookTrackerConfig && activeWorkbookTrackerConfig.ledgerName) return activeWorkbookTrackerConfig.ledgerName;
+  return '';
+}
+
+function bindActiveProfileToLedger(ledgerId, ledgerName = '') {
+  const cleanId = String(ledgerId || '').trim().toLowerCase();
+  if (!UUID_REGEX.test(cleanId)) return;
+  const cleanName = String(ledgerName || '').trim();
+  activeLedgerManifest = { ledgerId: cleanId, ledgerName: cleanName };
+  const prof = typeof getActiveTrackerProfile === 'function' ? getActiveTrackerProfile() : null;
+  if (prof) {
+    prof.ledgerId = cleanId;
+    if (cleanName) prof.ledgerName = cleanName;
+    persistTrackerProfiles();
+  }
+}
+
+async function ensureOrReadLedgerManifest(baseHandle, { createIfMissing = false } = {}) {
+  if (!baseHandle) return null;
+  let cfgDir = null;
+  try {
+    cfgDir = await baseHandle.getDirectoryHandle('_Config', { create: createIfMissing });
+  } catch (_) {
+    return null;
+  }
+
+  try {
+    const fh = await cfgDir.getFileHandle('ledger-manifest.json', { create: false });
+    const file = await fh.getFile();
+    const parsed = JSON.parse(await file.text());
+    if (parsed && UUID_REGEX.test(String(parsed.ledgerId || '').trim())) {
+      bindActiveProfileToLedger(parsed.ledgerId, parsed.ledgerName || '');
+      return parsed;
+    }
+  } catch (_) { /* missing or unreadable */ }
+
+  if (!createIfMissing) return null;
+
+  const existingId = getEffectiveActiveLedgerId();
+  const nextLedgerId = UUID_REGEX.test(existingId) ? existingId : generateTrackingGuid();
+  const nextLedgerName =
+    getEffectiveActiveLedgerName() ||
+    `${String(baseHandle.name || 'Team').trim()} Ledger`;
+  const nowIso = new Date().toISOString();
+  const manifestPayload = {
+    schemaVersion: 'trackerui.ledger.v1',
+    ledgerId: nextLedgerId,
+    ledgerName: nextLedgerName,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    createdBy: {
+      actorUuid: agentIdentity.agentUuid || generateTrackingGuid(),
+      actorName: agentIdentity.agentName || 'Agent'
+    },
+    paths: {
+      mirrorsDir: '_ViewOnly_JSON',
+      sharedQueueDir: '_SharedQueue',
+      ledgerDir: '_Ledger',
+      templatesDir: '_Templates',
+      agentsDir: 'Agents'
+    }
+  };
+  try {
+    const fh = await cfgDir.getFileHandle('ledger-manifest.json', { create: true });
+    const writable = await fh.createWritable();
+    await writable.write(JSON.stringify(manifestPayload, null, 2));
+    await writable.close();
+    bindActiveProfileToLedger(nextLedgerId, nextLedgerName);
+    return manifestPayload;
+  } catch (err) {
+    console.warn('Could not write _Config/ledger-manifest.json:', err);
+    return null;
+  }
+}
+
+function syncQueue4ActionStates() {
+  const hasDir = Boolean(teamRootDirHandle || supervisorDirHandle || parentDirHandle);
+  const hasRows = Array.isArray(allRows) && allRows.length > 0;
+  if (typeof menuOpenSharedQueue !== 'undefined' && menuOpenSharedQueue) {
+    menuOpenSharedQueue.disabled = !hasDir;
+  }
+  if (typeof btnOpenSharedQueue !== 'undefined' && btnOpenSharedQueue) {
+    btnOpenSharedQueue.style.display = hasDir ? 'inline-flex' : 'none';
+  }
+  if (typeof btnExportCurrentViewCsv !== 'undefined' && btnExportCurrentViewCsv) {
+    btnExportCurrentViewCsv.disabled = !workbook || !hasRows;
+  }
+  if (typeof btnRestoreBrowserState !== 'undefined' && btnRestoreBrowserState) {
+    btnRestoreBrowserState.disabled = !hasDir;
+  }
+}
+
+function buildWorkbookSlug(fileName) {
+  const base = String(fileName || 'workbook')
+    .replace(/\.xlsx$/i, '')
+    .replace(/\s*\(view only\)\s*$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return (base || 'workbook').slice(0, 64);
+}
+
+async function resolveJsonMirrorsDirHandle({ create = false } = {}) {
+  const candidates = [teamRootDirHandle, supervisorDirHandle, parentDirHandle].filter(Boolean);
+  for (const dir of candidates) {
+    try {
+      return await dir.getDirectoryHandle('_ViewOnly_JSON', { create });
+    } catch (_) { /* try next */ }
+  }
+  return null;
+}
+
+function extractMirrorRecordsFromWorkbook(wb) {
+  if (!wb || typeof wb.eachSheet !== 'function') return { sheetCount: 0, latestSheetName: '', records: [] };
+  const dailyTabs = [];
+  wb.eachSheet((ws) => {
+    const raw = String(ws.name || '').trim();
+    if (DATE_TAB_REGEX.test(raw)) {
+      dailyTabs.push({ ws, name: raw, time: parseDateTab(raw) });
+    }
+  });
+  dailyTabs.sort((a, b) => a.time - b.time);
+
+  const grouped = new Map();
+  dailyTabs.forEach(({ ws, name }) => {
+    const colMap = getWorksheetColumnMap(ws);
+    ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+      if (rowNumber === 1) return;
+      let hasVisible = false;
+      const customValues = {};
+      if (colMap.isCustomSchema && Array.isArray(colMap.columns)) {
+        colMap.columns.forEach((col) => {
+          const val = cellText(row, col.colIndex);
+          if (val) hasVisible = true;
+          customValues[`col_${col.colIndex}`] = val;
+        });
+      } else {
+        for (let c = 1; c <= 10; c++) {
+          if (cellText(row, c)) {
+            hasVisible = true;
+            break;
+          }
+        }
+      }
+      if (!hasVisible) return;
+
+      let key = cellText(row, colMap.trackingCol).toLowerCase();
+      if (!UUID_REGEX.test(key)) {
+        key = getOrAssignLegacyBackfillGuid(
+          workingFileHandle ? workingFileHandle.name : 'workbook.xlsx',
+          name,
+          rowNumber
+        );
+      }
+
+      const entry = colMap.isCustomSchema
+        ? {
+            key,
+            sheetName: name,
+            rowNumber,
+            subject: colMap.primaryCol ? cellText(row, colMap.primaryCol) : '',
+            ticket: colMap.ticketCol ? cellText(row, colMap.ticketCol) : '',
+            broker: colMap.secondaryCol ? cellText(row, colMap.secondaryCol) : '',
+            master: '',
+            bidder: '',
+            action: colMap.actionCol ? cellText(row, colMap.actionCol) : '',
+            yard: '',
+            lots: '',
+            notes: colMap.notesCol ? cellText(row, colMap.notesCol) : '',
+            status: colMap.statusCol ? cellText(row, colMap.statusCol) : '',
+            customValues
+          }
+        : {
+            key,
+            sheetName: name,
+            rowNumber,
+            subject: cellText(row, 1),
+            ticket: cellText(row, 2),
+            broker: cellText(row, 3),
+            master: cellText(row, 4),
+            bidder: cellText(row, 5),
+            action: cellText(row, 6),
+            yard: cellText(row, 7),
+            lots: cellText(row, 8),
+            notes: cellText(row, 9),
+            status: cellText(row, 10),
+            customValues: null
+          };
+
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(entry);
+    });
+  });
+
+  const records = [];
+  grouped.forEach((entries, trackingUuid) => {
+    const latest = entries[entries.length - 1];
+    const first = entries[0];
+    const uniqueSheets = new Set(entries.map(e => e.sheetName));
+    const timeline = entries.map(e => ({
+      date: e.sheetName,
+      sheetName: e.sheetName,
+      rowNumber: e.rowNumber,
+      status: e.status || '',
+      notes: e.notes || ''
+    }));
+    const aggregatedNotes = entries
+      .filter(e => e.notes && e.notes.trim() !== '')
+      .map(e => `[${e.sheetName}] ${e.notes.trim()}`)
+      .join('\n');
+
+    let overdueInfo = { isOverdue: false, reason: '' };
+    if (typeof evaluateRequestOverdueMetrics === 'function') {
+      const ev = evaluateRequestOverdueMetrics({
+        status: latest.status,
+        firstSeenDate: first.sheetName,
+        carryCount: uniqueSheets.size,
+        targetDateStr: latest.sheetName
+      });
+      overdueInfo = {
+        isOverdue: Boolean(ev && (ev.isOverdue || ev.alreadyOverdue)),
+        reason: (ev && ev.reason) || ''
+      };
+    }
+
+    const accessedMs = typeof getRowLastAccessedMs === 'function' ? getRowLastAccessedMs(trackingUuid) : 0;
+    const actionCat = typeof resolveActionParentCategory === 'function'
+      ? resolveActionParentCategory(latest.action || '')
+      : '';
+
+    records.push({
+      trackingUuid,
+      parentTrackingUuid: null,
+      subject: latest.subject || '',
+      ticketNumber: latest.ticket || '',
+      masterTicketNumber: '',
+      subTicketNumbers: [],
+      brokerName: latest.broker || '',
+      masterNumber: latest.master || '',
+      bidderNumber: latest.bidder || '',
+      requestedAction: latest.action || '',
+      actionCategory: actionCat || '',
+      yardNumber: latest.yard || '',
+      lotNumbers: latest.lots || '',
+      notes: aggregatedNotes || latest.notes || '',
+      status: latest.status || '',
+      customValues: latest.customValues || {},
+      firstSeenDate: first.sheetName,
+      lastSeenDate: latest.sheetName,
+      latestSheetName: latest.sheetName,
+      latestRowNumber: latest.rowNumber,
+      carryCount: uniqueSheets.size,
+      isOverdue: overdueInfo.isOverdue,
+      overdueReason: overdueInfo.reason,
+      lastAccessedAt: accessedMs > 0 ? new Date(accessedMs).toISOString() : '',
+      timeline
+    });
+  });
+
+  const latestSheetName = dailyTabs.length > 0 ? dailyTabs[dailyTabs.length - 1].name : '';
+  return { sheetCount: dailyTabs.length, latestSheetName, records };
+}
+
+async function writeJsonViewOnlyMirror() {
+  if (!workbook || !workingFileHandle) return false;
+  if (!isActiveProfileJsonMirrorEnabled()) return false;
+  const mirrorsDir = await resolveJsonMirrorsDirHandle({ create: true });
+  if (!mirrorsDir) return false;
+
+  const agentUuid = (agentIdentity && UUID_REGEX.test(agentIdentity.agentUuid || ''))
+    ? agentIdentity.agentUuid.toLowerCase()
+    : generateTrackingGuid();
+  const workbookSlug = buildWorkbookSlug(workingFileHandle.name);
+  const fileName = `mirror_${agentUuid}__${workbookSlug}.json`;
+  const activeProf = getActiveTrackerProfile();
+  const { sheetCount, latestSheetName, records } = extractMirrorRecordsFromWorkbook(workbook);
+
+  const columnsMeta = (activeSchemaConfig && Array.isArray(activeSchemaConfig.columns) && activeSchemaConfig.columns.length > 0)
+    ? activeSchemaConfig.columns.map(c => ({
+        col: c.colIndex,
+        header: c.header,
+        label: c.label || c.header,
+        role: c.role || 'extra'
+      }))
+    : [];
+
+  const payload = {
+    schemaVersion: 'trackerui.mirror.v1',
+    ledgerId: getEffectiveActiveLedgerId(),
+    ledgerName: getEffectiveActiveLedgerName(),
+    exportedAt: new Date().toISOString(),
+    appVersion: APP_VERSION,
+    agent: {
+      agentUuid,
+      agentName: (agentIdentity && agentIdentity.agentName) || '',
+      role: (agentIdentity && agentIdentity.role) || 'agent'
+    },
+    workbook: {
+      workbookSlug,
+      fileName: workingFileHandle.name,
+      profileId: activeProfileId || DEFAULT_TRACKER_PROFILE_ID,
+      profileName: activeProf ? activeProf.name : 'Daily Tracker',
+      schemaMode: (activeSchemaConfig && !activeSchemaConfig.isStandardSchema) ? 'custom' : 'standard',
+      sheetCount,
+      latestSheetName,
+      columns: columnsMeta
+    },
+    records
+  };
+
+  if (typeof window !== 'undefined') {
+    window.__lastTrackerWorkbookWriteAt = Date.now();
+  }
+  const fh = await mirrorsDir.getFileHandle(fileName, { create: true });
+  const writable = await fh.createWritable();
+  await writable.write(JSON.stringify(payload, null, 2));
+  await writable.close();
+  if (typeof window !== 'undefined') {
+    window.__lastTrackerWorkbookWriteAt = Date.now();
+  }
+  return true;
+}
+
+// --- Automated Chrome-Wipe _State/ Snapshot & Plain-English Recovery ---
+function collectTrackerUiLocalStorageSnapshot() {
+  const snap = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('trackerui_') && !STATE_SNAPSHOT_EXCLUDED_KEYS.has(k)) {
+        snap[k] = localStorage.getItem(k);
+      }
+    }
+  } catch (_) { /* ignore */ }
+  return snap;
+}
+
+async function resolveAgentStateDirHandle({ create = false } = {}) {
+  if (parentDirHandle) {
+    try {
+      return await parentDirHandle.getDirectoryHandle('_State', { create });
+    } catch (_) { /* ignore */ }
+  }
+  if (teamRootDirHandle) {
+    try {
+      const safeAgentFolder = ((agentIdentity && agentIdentity.agentName) || 'DefaultAgent')
+        .replace(/[<>:"/\\|?*]+/g, '_')
+        .trim() || 'DefaultAgent';
+      const agentsDir = await teamRootDirHandle.getDirectoryHandle('Agents', { create });
+      const agentDir = await agentsDir.getDirectoryHandle(safeAgentFolder, { create });
+      return await agentDir.getDirectoryHandle('_State', { create });
+    } catch (_) { /* ignore */ }
+  }
+  return null;
+}
+
+async function writeAgentPrivateStateSnapshot({ silent = true } = {}) {
+  const stateDir = await resolveAgentStateDirHandle({ create: true });
+  if (!stateDir) return false;
+  const agentUuid = (agentIdentity && UUID_REGEX.test(agentIdentity.agentUuid || ''))
+    ? agentIdentity.agentUuid.toLowerCase()
+    : generateTrackingGuid();
+  const payload = {
+    schemaVersion: 'trackerui.state.v1',
+    ledgerId: getEffectiveActiveLedgerId(),
+    exportedAt: new Date().toISOString(),
+    appVersion: APP_VERSION,
+    agentIdentity: {
+      agentUuid,
+      agentName: (agentIdentity && agentIdentity.agentName) || '',
+      role: (agentIdentity && agentIdentity.role) || 'agent',
+      defaultView: (agentIdentity && agentIdentity.defaultView) || 'daily-tracker'
+    },
+    localStorageSnapshot: collectTrackerUiLocalStorageSnapshot(),
+    directoryDescriptors: buildWorkspaceDirectoryDescriptors()
+  };
+
+  try {
+    if (typeof window !== 'undefined') {
+      window.__lastTrackerWorkbookWriteAt = Date.now();
+    }
+    const fh = await stateDir.getFileHandle(`state_${agentUuid}.json`, { create: true });
+    const writable = await fh.createWritable();
+    await writable.write(JSON.stringify(payload, null, 2));
+    await writable.close();
+    if (typeof window !== 'undefined') {
+      window.__lastTrackerWorkbookWriteAt = Date.now();
+    }
+    if (!silent) {
+      showToast('Saved personal settings snapshot to _State/.', 'success');
+    }
+    return true;
+  } catch (err) {
+    if (!silent) {
+      showToast('Could not write _State/ snapshot: ' + err.message, 'warning');
+    }
+    return false;
+  }
+}
+
+function scheduleAgentPrivateStateSnapshot() {
+  if (agentStateSnapshotTimer) clearTimeout(agentStateSnapshotTimer);
+  agentStateSnapshotTimer = setTimeout(() => {
+    agentStateSnapshotTimer = null;
+    writeAgentPrivateStateSnapshot({ silent: true }).catch(() => {});
+  }, 1200);
+}
+
+async function findNewestStateSnapshotInDirectory(baseDirHandle) {
+  if (!baseDirHandle) return null;
+  const candidates = [];
+
+  const scanStateDir = async (dir) => {
+    try {
+      for await (const entry of dir.values()) {
+        if (entry.kind === 'file' && /^state_.*\.json$/i.test(entry.name)) {
+          const file = await entry.getFile();
+          const parsed = JSON.parse(await file.text());
+          if (parsed && parsed.schemaVersion === 'trackerui.state.v1' && parsed.localStorageSnapshot) {
+            candidates.push({
+              name: entry.name,
+              lastModified: file.lastModified || Date.parse(parsed.exportedAt || '') || 0,
+              payload: parsed
+            });
+          }
+        }
+      }
+    } catch (_) { /* ignore */ }
+  };
+
+  try {
+    const directState = await baseDirHandle.getDirectoryHandle('_State', { create: false });
+    await scanStateDir(directState);
+  } catch (_) { /* no direct _State */ }
+
+  if (candidates.length === 0) {
+    try {
+      const agentsDir = await baseDirHandle.getDirectoryHandle('Agents', { create: false });
+      for await (const agentEntry of agentsDir.values()) {
+        if (agentEntry.kind === 'directory') {
+          try {
+            const subState = await agentEntry.getDirectoryHandle('_State', { create: false });
+            await scanStateDir(subState);
+          } catch (_) { /* ignore */ }
+        }
+      }
+    } catch (_) { /* no Agents dir */ }
+  }
+
+  candidates.sort((a, b) => b.lastModified - a.lastModified);
+  return candidates[0] || null;
+}
+
+function applyRestoredStateSnapshotPayload(payload) {
+  if (!payload || typeof payload !== 'object') return false;
+  const snapMap = payload.localStorageSnapshot;
+  if (snapMap && typeof snapMap === 'object') {
+    Object.entries(snapMap).forEach(([k, v]) => {
+      if (k && k.startsWith('trackerui_') && !STATE_SNAPSHOT_EXCLUDED_KEYS.has(k) && typeof v === 'string') {
+        try {
+          localStorage.setItem(k, v);
+        } catch (_) { /* ignore */ }
+      }
+    });
+  }
+
+  if (payload.agentIdentity && typeof saveAgentIdentity === 'function') {
+    saveAgentIdentity(payload.agentIdentity);
+  }
+  if (typeof loadSavedTrackerProfiles === 'function') {
+    trackerProfiles = loadSavedTrackerProfiles();
+  }
+  schemaOverridesStore = loadSavedJsonMapFromStorage(SCHEMA_OVERRIDES_STORAGE_KEY);
+  actionCategoryOverridesStore = normalizeActionCategoryOverridesMap(
+    loadSavedJsonMapFromStorage(ACTION_CATEGORY_OVERRIDES_STORAGE_KEY)
+  );
+  formLayoutsStore = loadSavedJsonMapFromStorage(FORM_LAYOUTS_STORAGE_KEY);
+  tableColWidthsStore = loadSavedJsonMapFromStorage(TABLE_COL_WIDTHS_STORAGE_KEY);
+  rowLastAccessedStore = loadSavedJsonMapFromStorage(ROW_LAST_ACCESSED_STORAGE_KEY);
+
+  const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+  if (savedTheme && typeof setThemePreference === 'function') {
+    setThemePreference(savedTheme, { persist: false, announce: false });
+  }
+  const savedFont = parseInt(localStorage.getItem(FONT_SCALE_STORAGE_KEY) || '100', 10);
+  if (Number.isFinite(savedFont) && typeof applyFontScaleToDOM === 'function') {
+    applyFontScaleToDOM(savedFont, { persist: false });
+  }
+  setAutoReconnectPreference(localStorage.getItem(AUTO_RECONNECT_STORAGE_KEY) !== 'false');
+  if (typeof setHideCompletedPreference === 'function') {
+    setHideCompletedPreference(localStorage.getItem(HIDE_COMPLETED_STORAGE_KEY) === 'true', { persist: false });
+  }
+  if (typeof setHideUuidKeyPreference === 'function') {
+    setHideUuidKeyPreference(localStorage.getItem(HIDE_UUID_KEY_STORAGE_KEY) === 'true', { persist: false });
+  }
+  syncMirrorCopyCheckboxUI();
+  if (typeof syncWorkspaceTabsUI === 'function') syncWorkspaceTabsUI();
+  if (typeof applySavedTrackerTableColumnWidths === 'function') applySavedTrackerTableColumnWidths();
+  return true;
+}
+
+async function checkAndOfferBrowserWipeStateRestore(baseDirHandle, { forcePrompt = false } = {}) {
+  if (!baseDirHandle) return false;
+  if (!forcePrompt) {
+    if (wipedStatePromptShownInSession) return false;
+    const hasLocalIdentity = Boolean(localStorage.getItem(AGENT_IDENTITY_STORAGE_KEY));
+    const hasAgentName = Boolean(agentIdentity && agentIdentity.agentName);
+    if (hasLocalIdentity && hasAgentName) return false;
+  }
+
+  const newest = await findNewestStateSnapshotInDirectory(baseDirHandle);
+  if (!newest || !newest.payload) {
+    if (forcePrompt) {
+      await showModalAlert({
+        title: 'No Saved Settings Backup Found',
+        message: 'No settings backup file (state_*.json) was found inside _State/ for this folder yet.'
+      });
+    }
+    return false;
+  }
+
+  wipedStatePromptShownInSession = true;
+  const savedAgentName = (newest.payload.agentIdentity && newest.payload.agentIdentity.agentName) || 'Your Profile';
+  const savedAtLabel = newest.payload.exportedAt
+    ? new Date(newest.payload.exportedAt).toLocaleString()
+    : new Date(newest.lastModified).toLocaleString();
+
+  const confirmed = await showModalConfirm({
+    title: '🔄 Restore Your Saved TrackerUI Settings?',
+    badge: 'Settings Backup Found',
+    message:
+      `It looks like your browser data was recently cleared or you're signing in on a new computer.\n\n` +
+      `Don't worry — your Excel workbooks are completely safe. We found a backup of your personal TrackerUI settings:\n\n` +
+      `• Profile: ${savedAgentName}\n` +
+      `• Saved: ${savedAtLabel}\n\n` +
+      `Restore your Agent Name, column layout, and preferences now?`,
+    confirmText: '✅ Restore My Settings',
+    cancelText: 'Skip for Now'
+  });
+  if (!confirmed) return false;
+
+  applyRestoredStateSnapshotPayload(newest.payload);
+  if (workbook && workingFileHandle) {
+    await loadWorkbookFromDisk(sheetSelect ? sheetSelect.value : null, { skipStagedRecoveryCheck: true });
+  }
+  showToast(`✅ Restored personal settings for ${savedAgentName}.`, 'success');
+  return true;
+}
+
+if (typeof btnRestoreBrowserState !== 'undefined' && btnRestoreBrowserState) {
+  btnRestoreBrowserState.addEventListener('click', async () => {
+    closeToolsMenu();
+    const targetDir = parentDirHandle || teamRootDirHandle;
+    if (!targetDir) return;
+    await checkAndOfferBrowserWipeStateRestore(targetDir, { forcePrompt: true });
+  });
+}
+
+// --- Conflict-Free Shared Request Queue (_SharedQueue/) ---
+async function resolveSharedQueueDirHandle({ create = false } = {}) {
+  const candidates = [teamRootDirHandle, supervisorDirHandle, parentDirHandle].filter(Boolean);
+  for (const dir of candidates) {
+    try {
+      return await dir.getDirectoryHandle('_SharedQueue', { create });
+    } catch (_) { /* try next */ }
+  }
+  return null;
+}
+
+function resolveWinningClaimForQueueItem(claimsList) {
+  const activeClaims = (Array.isArray(claimsList) ? claimsList : [])
+    .filter(c => c && c.claimState === 'claimed' && c.agentUuid);
+  if (activeClaims.length === 0) return null;
+  activeClaims.sort((a, b) => {
+    const tA = Date.parse(a.claimedAt || '') || Number.MAX_SAFE_INTEGER;
+    const tB = Date.parse(b.claimedAt || '') || Number.MAX_SAFE_INTEGER;
+    if (tA !== tB) return tA - tB;
+    return String(a.agentUuid).localeCompare(String(b.agentUuid));
+  });
+  return activeClaims[0];
+}
+
+async function scanSharedQueueState() {
+  const sqDir = await resolveSharedQueueDirHandle({ create: false });
+  if (!sqDir) {
+    sharedQueueModalEntries = [];
+    updateSharedQueueCountBadge(0);
+    return [];
+  }
+
+  let itemsDir = null;
+  let claimsDir = null;
+  try {
+    itemsDir = await sqDir.getDirectoryHandle('items', { create: false });
+  } catch (_) { /* no items yet */ }
+  try {
+    claimsDir = await sqDir.getDirectoryHandle('claims', { create: false });
+  } catch (_) { /* no claims yet */ }
+
+  const activeLedgerId = getEffectiveActiveLedgerId();
+  const claimsByTracking = new Map();
+  if (claimsDir) {
+    for await (const entry of claimsDir.values()) {
+      if (entry.kind !== 'file' || !entry.name.toLowerCase().endsWith('.json')) continue;
+      try {
+        const parsed = JSON.parse(await (await entry.getFile()).text());
+        if (!parsed || parsed.schemaVersion !== 'trackerui.queue.claim.v1') continue;
+        if (activeLedgerId && parsed.ledgerId && parsed.ledgerId.toLowerCase() !== activeLedgerId) continue;
+        const tid = String(parsed.trackingUuid || '').trim().toLowerCase();
+        if (!tid) continue;
+        if (!claimsByTracking.has(tid)) claimsByTracking.set(tid, []);
+        claimsByTracking.get(tid).push(parsed);
+      } catch (_) { /* skip malformed claim */ }
+    }
+  }
+
+  const items = [];
+  if (itemsDir) {
+    for await (const entry of itemsDir.values()) {
+      if (entry.kind !== 'file' || !entry.name.toLowerCase().endsWith('.json')) continue;
+      try {
+        const parsed = JSON.parse(await (await entry.getFile()).text());
+        if (!parsed || parsed.schemaVersion !== 'trackerui.queue.item.v1') continue;
+        if (activeLedgerId && parsed.ledgerId && parsed.ledgerId.toLowerCase() !== activeLedgerId) continue;
+        const tid = String(parsed.trackingUuid || '').trim().toLowerCase();
+        if (!tid) continue;
+        const claims = claimsByTracking.get(tid) || [];
+        const winningClaim = resolveWinningClaimForQueueItem(claims);
+        items.push({
+          ...parsed,
+          trackingUuid: tid,
+          winningClaim,
+          allClaims: claims
+        });
+      } catch (_) { /* skip malformed item */ }
+    }
+  }
+
+  const priorityRank = { Urgent: 0, High: 1, Normal: 2 };
+  items.sort((a, b) => {
+    const aOpen = a.winningClaim ? 1 : 0;
+    const bOpen = b.winningClaim ? 1 : 0;
+    if (aOpen !== bOpen) return aOpen - bOpen;
+    const pA = priorityRank[a.priority] ?? 2;
+    const pB = priorityRank[b.priority] ?? 2;
+    if (pA !== pB) return pA - pB;
+    return (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0);
+  });
+
+  sharedQueueModalEntries = items;
+  const openCount = items.filter(i => !i.winningClaim).length;
+  updateSharedQueueCountBadge(openCount);
+  return items;
+}
+
+function updateSharedQueueCountBadge(openCount) {
+  if (typeof sharedQueueCountBadge === 'undefined' || !sharedQueueCountBadge) return;
+  if (openCount > 0) {
+    sharedQueueCountBadge.textContent = String(openCount);
+    sharedQueueCountBadge.style.display = 'inline-flex';
+  } else {
+    sharedQueueCountBadge.style.display = 'none';
+  }
+}
+
+async function refreshSharedQueueBadgeCount() {
+  await scanSharedQueueState();
+}
+
+function renderSharedQueueModalList() {
+  const container = document.getElementById('sharedQueueListContainer');
+  const filterSel = document.getElementById('sqFilterSelect');
+  const searchEl = document.getElementById('sqSearchInput');
+  const statsEl = document.getElementById('sharedQueueStatsText');
+  if (!container) return;
+
+  const filterMode = filterSel ? filterSel.value : 'open';
+  const q = searchEl ? searchEl.value.trim().toLowerCase() : '';
+  const myUuid = (agentIdentity && agentIdentity.agentUuid ? agentIdentity.agentUuid : '').toLowerCase();
+
+  const openTotal = sharedQueueModalEntries.filter(i => !i.winningClaim).length;
+  const claimedTotal = sharedQueueModalEntries.length - openTotal;
+  if (statsEl) {
+    statsEl.textContent = `${openTotal} open • ${claimedTotal} claimed`;
+  }
+
+  const filtered = sharedQueueModalEntries.filter((item) => {
+    if (filterMode === 'open' && item.winningClaim) return false;
+    if (filterMode === 'mine' && (!item.winningClaim || item.winningClaim.agentUuid.toLowerCase() !== myUuid)) {
+      return false;
+    }
+    if (q) {
+      const p = item.payload || {};
+      const hay = [
+        p.subject, p.ticketNumber, p.brokerName, p.masterNumber,
+        p.bidderNumber, p.requestedAction, p.yardNumber, p.lotNumbers,
+        p.notes, item.trackingUuid, item.winningClaim ? item.winningClaim.agentName : ''
+      ].join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="empty-table-cell">No shared queue tickets match the current filter.</div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map((item) => {
+    const p = item.payload || {};
+    const claim = item.winningClaim;
+    const isMine = Boolean(claim && claim.agentUuid.toLowerCase() === myUuid);
+    const prio = item.priority || 'Normal';
+    const prioClass = prio === 'Urgent' ? 'badge-overdue' : (prio === 'High' ? 'badge-pending' : 'badge-progress');
+    const claimBadge = claim
+      ? `<span class="badge ${isMine ? 'badge-complete' : 'badge-waiting'}">${isMine ? 'Claimed by You' : `Claimed by ${escapeHtml(claim.agentName || claim.agentUuid.slice(0, 8))}`}</span>`
+      : `<span class="badge badge-new">Open</span>`;
+    const metaParts = [
+      p.ticketNumber ? `Ticket: <strong>${escapeHtml(p.ticketNumber)}</strong>` : '',
+      p.brokerName ? `Broker: <strong>${escapeHtml(p.brokerName)}</strong>` : '',
+      p.masterNumber ? `Master: <strong>${escapeHtml(p.masterNumber)}</strong>` : '',
+      p.yardNumber ? `Yard: <strong>${escapeHtml(p.yardNumber)}</strong>` : '',
+      p.lotNumbers ? `Lot(s): <strong>${escapeHtml(p.lotNumbers)}</strong>` : ''
+    ].filter(Boolean).join(' &bull; ');
+
+    const actionBtn = !claim
+      ? `<button type="button" class="btn-primary btn-sm sq-claim-btn" data-sq-claim="${escapeHtml(item.trackingUuid)}">⚡ Claim to Active Tab</button>`
+      : (isMine
+          ? `<button type="button" class="btn-dock-secondary btn-sm sq-release-btn" data-sq-release="${escapeHtml(item.trackingUuid)}">↩️ Release Claim</button>`
+          : '');
+
+    return `
+      <div class="sq-item-card">
+        <div class="sq-item-top">
+          <div class="sq-item-title-row">
+            <span class="badge ${prioClass}">${escapeHtml(prio)}</span>
+            ${claimBadge}
+            <strong class="sq-item-subject">${escapeHtml(p.subject || '(No Subject)')}</strong>
+          </div>
+          <div class="sq-item-actions">${actionBtn}</div>
+        </div>
+        ${metaParts ? `<div class="sq-item-meta">${metaParts}</div>` : ''}
+        ${p.notes ? `<div class="sq-item-notes">${escapeHtml(p.notes)}</div>` : ''}
+        <div class="sq-item-footer">
+          <span>ID: <code>${escapeHtml(item.trackingUuid.slice(0, 8))}...</code></span>
+          <span>Posted by ${escapeHtml((item.createdBy && item.createdBy.actorName) || 'Team')} (${escapeHtml((item.createdBy && item.createdBy.sourceApp) || 'TrackerUI')})</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function openSharedQueueModal() {
+  closeToolsMenu();
+  const modal = document.getElementById('sharedQueueModal');
+  if (!modal) return;
+  const ledgerBadge = document.getElementById('sharedQueueLedgerBadge');
+  const lid = getEffectiveActiveLedgerId();
+  const lname = getEffectiveActiveLedgerName();
+  if (ledgerBadge) {
+    ledgerBadge.textContent = lid ? `${lname || 'Ledger'} (${lid.slice(0, 8)}...)` : 'Folder Scope (No Ledger ID)';
+  }
+  modal.classList.add('open');
+  const container = document.getElementById('sharedQueueListContainer');
+  if (container) {
+    container.innerHTML = `<div class="empty-table-cell">Scanning _SharedQueue/...</div>`;
+  }
+  await scanSharedQueueState();
+  renderSharedQueueModalList();
+}
+
+async function claimSharedQueueItemToActiveTab(trackingUuid) {
+  if (!workbook || !workingFileHandle) {
+    return showModalAlert({
+      title: 'Open a Workbook First',
+      message: 'Please select an active monthly workbook and daily tab before claiming a queue ticket.'
+    });
+  }
+  const targetSheetName = sheetSelect && sheetSelect.value && DATE_TAB_REGEX.test(sheetSelect.value)
+    ? sheetSelect.value
+    : (dateSheets[0] || '');
+  if (!targetSheetName) {
+    return showModalAlert({
+      title: 'No Daily Tab Available',
+      message: 'Create or select an MM-DD-YYYY daily tab first before claiming a ticket.'
+    });
+  }
+
+  const item = sharedQueueModalEntries.find(i => i.trackingUuid === trackingUuid);
+  if (!item) return;
+
+  const sqDir = await resolveSharedQueueDirHandle({ create: true });
+  if (!sqDir) return;
+  const claimsDir = await sqDir.getDirectoryHandle('claims', { create: true });
+
+  const myUuid = (agentIdentity && UUID_REGEX.test(agentIdentity.agentUuid || ''))
+    ? agentIdentity.agentUuid.toLowerCase()
+    : generateTrackingGuid();
+  const myName = (agentIdentity && agentIdentity.agentName) || 'Agent';
+
+  const claimPayload = {
+    schemaVersion: 'trackerui.queue.claim.v1',
+    ledgerId: getEffectiveActiveLedgerId() || item.ledgerId || '',
+    trackingUuid,
+    agentUuid: myUuid,
+    agentName: myName,
+    claimedAt: new Date().toISOString(),
+    claimState: 'claimed',
+    targetWorkbook: workingFileHandle.name,
+    targetSheet: targetSheetName
+  };
+
+  const fh = await claimsDir.getFileHandle(`${trackingUuid}__${myUuid}.json`, { create: true });
+  const writable = await fh.createWritable();
+  await writable.write(JSON.stringify(claimPayload, null, 2));
+  await writable.close();
+
+  // Re-verify deterministic winner across any concurrent claims
+  await scanSharedQueueState();
+  const refreshed = sharedQueueModalEntries.find(i => i.trackingUuid === trackingUuid);
+  if (refreshed && refreshed.winningClaim && refreshed.winningClaim.agentUuid.toLowerCase() !== myUuid) {
+    renderSharedQueueModalList();
+    return showModalAlert({
+      title: 'Ticket Claimed by Another Agent',
+      badge: refreshed.winningClaim.agentName || 'Claim Conflict',
+      message: `Another agent (${refreshed.winningClaim.agentName || refreshed.winningClaim.agentUuid.slice(0, 8)}) claimed this ticket slightly earlier. Your workbook was not modified.`
+    });
+  }
+
+  await loadWorkbookFromDisk(targetSheetName, { skipStagedRecoveryCheck: true });
+  const ws = workbook.getWorksheet(targetSheetName);
+  if (!ws) return;
+  const colMap = getWorksheetColumnMap(ws);
+  ws.getColumn(colMap.trackingCol).hidden = true;
+
+  const p = item.payload || {};
+  const nextRowNum = getNextEmptyRow(ws);
+  const excelRow = ws.getRow(nextRowNum);
+  const inProgressLabel = typeof resolveInProgressStatusLabel === 'function'
+    ? resolveInProgressStatusLabel()
+    : 'In Progress';
+
+  writeItemToWorksheetRow(excelRow, nextRowNum, {
+    subject: p.subject || '',
+    ticket: (p.ticketNumber || '').toUpperCase(),
+    broker: p.brokerName || '',
+    master: (p.masterNumber || '').toUpperCase(),
+    bidder: (p.bidderNumber || '').toUpperCase(),
+    action: p.requestedAction || '',
+    yard: (p.yardNumber || '').toUpperCase(),
+    lots: p.lotNumbers || '',
+    notes: p.notes || '',
+    status: p.status && p.status.toLowerCase() !== 'new' ? p.status : inProgressLabel,
+    key: trackingUuid,
+    customValues: p.customValues || null
+  }, colMap);
+
+  const saveResult = await saveWorkbookToDisk();
+  if (saveResult) {
+    await loadWorkbookFromDisk(targetSheetName, {
+      skipStagedRecoveryCheck: true,
+      preserveStatus: saveResult === 'mirror-locked'
+    });
+  }
+  await scanSharedQueueState();
+  renderSharedQueueModalList();
+  showToast(`⚡ Claimed "${p.subject || trackingUuid.slice(0, 8)}" into ${targetSheetName}!`, 'success');
+}
+
+async function releaseSharedQueueItemClaim(trackingUuid) {
+  const sqDir = await resolveSharedQueueDirHandle({ create: false });
+  if (!sqDir) return;
+  try {
+    const claimsDir = await sqDir.getDirectoryHandle('claims', { create: false });
+    const myUuid = (agentIdentity && agentIdentity.agentUuid ? agentIdentity.agentUuid : '').toLowerCase();
+    const fh = await claimsDir.getFileHandle(`${trackingUuid}__${myUuid}.json`, { create: true });
+    const releasePayload = {
+      schemaVersion: 'trackerui.queue.claim.v1',
+      ledgerId: getEffectiveActiveLedgerId(),
+      trackingUuid,
+      agentUuid: myUuid,
+      agentName: (agentIdentity && agentIdentity.agentName) || 'Agent',
+      claimedAt: new Date().toISOString(),
+      claimState: 'released'
+    };
+    const writable = await fh.createWritable();
+    await writable.write(JSON.stringify(releasePayload, null, 2));
+    await writable.close();
+    await scanSharedQueueState();
+    renderSharedQueueModalList();
+    showToast('Returned ticket back to the Open Shared Queue.', 'info');
+  } catch (err) {
+    showToast('Could not release claim: ' + err.message, 'danger');
+  }
+}
+
+function wireSharedQueueModalEvents() {
+  const modal = document.getElementById('sharedQueueModal');
+  if (!modal) return;
+  const closeBtn = document.getElementById('btnCloseSharedQueue');
+  const refreshBtn = document.getElementById('btnRefreshSharedQueue');
+  const togglePostBtn = document.getElementById('btnToggleSqPostForm');
+  const cancelPostBtn = document.getElementById('btnCancelSqPost');
+  const postForm = document.getElementById('sharedQueuePostForm');
+  const filterSel = document.getElementById('sqFilterSelect');
+  const searchEl = document.getElementById('sqSearchInput');
+  const listContainer = document.getElementById('sharedQueueListContainer');
+
+  if (typeof btnOpenSharedQueue !== 'undefined' && btnOpenSharedQueue) {
+    btnOpenSharedQueue.addEventListener('click', openSharedQueueModal);
+  }
+  if (typeof menuOpenSharedQueue !== 'undefined' && menuOpenSharedQueue) {
+    menuOpenSharedQueue.addEventListener('click', openSharedQueueModal);
+  }
+  if (closeBtn) closeBtn.addEventListener('click', () => modal.classList.remove('open'));
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.classList.remove('open');
+  });
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', async () => {
+      if (sharedQueueScanningInFlight) return;
+      sharedQueueScanningInFlight = true;
+      try {
+        await scanSharedQueueState();
+        renderSharedQueueModalList();
+      } finally {
+        sharedQueueScanningInFlight = false;
+      }
+    });
+  }
+  if (togglePostBtn && postForm) {
+    togglePostBtn.addEventListener('click', () => {
+      const isHidden = postForm.style.display === 'none';
+      postForm.style.display = isHidden ? 'block' : 'none';
+      if (isHidden) {
+        const subjEl = document.getElementById('sqSubject');
+        if (subjEl) setTimeout(() => subjEl.focus(), 30);
+      }
+    });
+  }
+  if (cancelPostBtn && postForm) {
+    cancelPostBtn.addEventListener('click', () => {
+      postForm.reset();
+      postForm.style.display = 'none';
+    });
+  }
+  if (filterSel) filterSel.addEventListener('change', renderSharedQueueModalList);
+  if (searchEl) searchEl.addEventListener('input', renderSharedQueueModalList);
+
+  const sqBrokerEl = document.getElementById('sqBroker');
+  const sqMasterEl = document.getElementById('sqMaster');
+  if (sqBrokerEl && sqMasterEl) {
+    const syncSqBroker = () => {
+      if (typeof applyBrokerAutoFillToPair === 'function') {
+        applyBrokerAutoFillToPair(sqBrokerEl, sqMasterEl);
+      }
+    };
+    const syncSqMaster = () => {
+      if (typeof applyMasterReverseAutoFillToPair === 'function') {
+        applyMasterReverseAutoFillToPair(sqMasterEl, sqBrokerEl);
+      }
+    };
+    sqBrokerEl.addEventListener('change', syncSqBroker);
+    sqBrokerEl.addEventListener('blur', syncSqBroker);
+    sqMasterEl.addEventListener('change', syncSqMaster);
+    sqMasterEl.addEventListener('blur', syncSqMaster);
+  }
+
+  if (postForm) {
+    postForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const sqDir = await resolveSharedQueueDirHandle({ create: true });
+      if (!sqDir) {
+        return showModalAlert({
+          title: 'Folder Not Connected',
+          message: 'Please connect your Team Root or Agent folder before posting to _SharedQueue/.'
+        });
+      }
+      const itemsDir = await sqDir.getDirectoryHandle('items', { create: true });
+      const trackingUuid = generateTrackingGuid();
+      const subject = String(document.getElementById('sqSubject')?.value || '').trim();
+      if (!subject) return;
+
+      const payload = {
+        schemaVersion: 'trackerui.queue.item.v1',
+        ledgerId: getEffectiveActiveLedgerId(),
+        trackingUuid,
+        createdAt: new Date().toISOString(),
+        createdBy: {
+          actorUuid: (agentIdentity && agentIdentity.agentUuid) || generateTrackingGuid(),
+          actorName: (agentIdentity && agentIdentity.agentName) || 'Agent',
+          sourceApp: 'TrackerUI'
+        },
+        priority: document.getElementById('sqPriority')?.value || 'Normal',
+        queueStatus: 'Open',
+        payload: {
+          parentTrackingUuid: null,
+          subject,
+          ticketNumber: String(document.getElementById('sqTicket')?.value || '').trim().toUpperCase(),
+          masterTicketNumber: '',
+          subTicketNumbers: [],
+          brokerName: String(document.getElementById('sqBroker')?.value || '').trim(),
+          masterNumber: String(document.getElementById('sqMaster')?.value || '').trim().toUpperCase(),
+          bidderNumber: String(document.getElementById('sqBidder')?.value || '').trim().toUpperCase(),
+          requestedAction: String(document.getElementById('sqAction')?.value || '').trim(),
+          yardNumber: String(document.getElementById('sqYard')?.value || '').trim().toUpperCase(),
+          lotNumbers: String(document.getElementById('sqLots')?.value || '').trim(),
+          notes: String(document.getElementById('sqNotes')?.value || '').trim(),
+          status: 'New',
+          customValues: {}
+        }
+      };
+
+      const fh = await itemsDir.getFileHandle(`${trackingUuid}.json`, { create: true });
+      const writable = await fh.createWritable();
+      await writable.write(JSON.stringify(payload, null, 2));
+      await writable.close();
+
+      postForm.reset();
+      postForm.style.display = 'none';
+      await scanSharedQueueState();
+      renderSharedQueueModalList();
+      showToast(`📤 Published "${subject}" to _SharedQueue/.`, 'success');
+    });
+  }
+
+  if (listContainer) {
+    listContainer.addEventListener('click', async (e) => {
+      const claimBtn = e.target.closest('.sq-claim-btn');
+      if (claimBtn && claimBtn.dataset.sqClaim) {
+        await claimSharedQueueItemToActiveTab(claimBtn.dataset.sqClaim);
+        return;
+      }
+      const releaseBtn = e.target.closest('.sq-release-btn');
+      if (releaseBtn && releaseBtn.dataset.sqRelease) {
+        await releaseSharedQueueItemClaim(releaseBtn.dataset.sqRelease);
+      }
+    });
+  }
+}
+wireSharedQueueModalEvents();
+
+// --- Quick Export Current View (.csv) (UTF-8 BOM, RFC-4180) ---
+function escapeCsvCellValue(val) {
+  const str = String(val === null || val === undefined ? '' : val);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function exportCurrentTrackerViewToCsv() {
+  closeToolsMenu();
+  const rowsToExport = (Array.isArray(currentlyVisibleRows) && currentlyVisibleRows.length > 0)
+    ? currentlyVisibleRows
+    : (Array.isArray(allRows) ? allRows : []);
+
+  if (rowsToExport.length === 0) {
+    return showModalAlert({
+      title: 'Nothing to Export',
+      message: 'There are no request rows in the current view to export to CSV.'
+    });
+  }
+
+  const isCustomSchema = Boolean(activeSchemaConfig && !activeSchemaConfig.isStandardSchema && activeSchemaConfig.columns.length > 0);
+  let headers = [];
+  let rowMapper = null;
+
+  if (isCustomSchema) {
+    const visibleCols = activeSchemaConfig.columns.filter(c => c.visibleInTable !== false);
+    headers = ['Sheet Date', ...visibleCols.map(c => c.label || c.header), 'Tracking ID'];
+    rowMapper = (item) => {
+      const vals = visibleCols.map((col) => {
+        if (item.customValues && Object.prototype.hasOwnProperty.call(item.customValues, `col_${col.colIndex}`)) {
+          return item.customValues[`col_${col.colIndex}`];
+        }
+        return '';
+      });
+      return [item.sheetName || '', ...vals, item.key || ''];
+    };
+  } else {
+    headers = [
+      'Sheet Date', 'Subject', 'Ticket Number', 'Broker Name', 'Master #', 'Bidder #',
+      'Requested Action', 'Yard #', 'Lot Numbers', 'Action Notes', 'Request Status', 'Tracking ID'
+    ];
+    rowMapper = (item) => [
+      item.sheetName || '',
+      item.subject || '',
+      item.ticket || '',
+      item.broker || '',
+      item.master || '',
+      item.bidder || '',
+      item.action || '',
+      item.yard || '',
+      item.lots || '',
+      item.notes || '',
+      typeof getEffectiveItemStatus === 'function' ? getEffectiveItemStatus(item) : (item.status || ''),
+      item.key || ''
+    ];
+  }
+
+  const csvLines = [
+    headers.map(escapeCsvCellValue).join(','),
+    ...rowsToExport.map(item => rowMapper(item).map(escapeCsvCellValue).join(','))
+  ];
+  const csvContent = '\uFEFF' + csvLines.join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const baseSlug = workingFileHandle ? buildWorkbookSlug(workingFileHandle.name) : 'tracker-export';
+  a.href = url;
+  a.download = `${baseSlug}-${getTodayFormatted()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  showToast(`📊 Exported ${rowsToExport.length} row(s) to CSV.`, 'success');
+}
+
+if (typeof btnExportCurrentViewCsv !== 'undefined' && btnExportCurrentViewCsv) {
+  btnExportCurrentViewCsv.addEventListener('click', exportCurrentTrackerViewToCsv);
 }
 
 

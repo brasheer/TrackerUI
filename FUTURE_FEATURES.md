@@ -6,54 +6,24 @@ This document maintains the roadmap, feature requests, planned enhancements, and
 
 ## 1. Planned Enhancements & Active Backlog (📋 Planned)
 
-### 🛡️ Queue #1 — Rolling Daily, Pre-Action & Version-Upgrade Workbook Backups (`_Backups/`)
-- **Status**: 📋 Planned *(Queued Next)*
+### 💾 Queue #4 — JSON View-Only Mirrors, Shared Request Queue, Chrome-Wipe Recovery & CSV Export (**LedgerUI** Appliance)
+- **Status**: ⏳ Partially Implemented *(TrackerUI Client Side Implemented in `v1.21.0`; Standalone **LedgerUI** Repo at `Projects/LedgerUI` Queued Next)*
 - **Proposal**:
-  - Maintain a bounded rolling backup ring buffer inside a configurable **Backups Directory** (defaulting to a `_Backups/` subfolder of the Agent Folder, or persisted in `IndexedDB` + `.json` config via `backupsDirName` / `backupsSubPath`; excluded from normal workbook scanning) so storage never balloons:
-    - **1 Daily Snapshot:** Capture one clean `.xlsx` snapshot per workbook on the first load/save of each calendar day (using `SHA-256` content hashing to skip unchanged copies) and prune anything older than the last **5–7 days**.
-    - **App-Version-Upgrade Guard:** Automatically capture a safety snapshot before the first write after an `APP_VERSION` update (e.g., `_pre-v1.19.x.xlsx`) to guarantee instant recovery if a TrackerUI update ever introduces a workbook/OpenXML regression.
-    - **Pre-Destructive-Action Slots:** Keep a 2–3 slot ring buffer (`_pre-rollover`, `_pre-delete`) before Smart Rollover, Batch Delete, or Day Tab deletion.
-    - **In-App Restore UI:** Add **`Restore Workbook from Backup...`** inside **`⚙️ Tools & Setup ▾`** listing available snapshots with timestamps and file sizes for 1-click restoration.
-
----
-
-### 🆔 Queue #2 — Agent Identity (`Agent Name` + `UUIDv4`) & Hidden `TrackerConfig` Sheet
-- **Status**: 📋 Planned *(Queued Next — Promoted from Parked)*
-- **Proposal**:
-  - **Agent Profile Identity in TrackerUI**: Add an Agent Identity section inside **`⚙️ Tools & Setup ▾`** (or Workspace Settings) where the user can enter/update their **Agent Name** and automatically generate (or view/copy) a persistent **Agent UUIDv4** (`crypto.randomUUID()`), persisted in browser storage and included in `.json` config exports.
-  - **Hidden `TrackerConfig` Workbook Sheet**: Create and maintain a hidden (`ws.state = 'hidden'` / `'veryHidden'`) `TrackerConfig` worksheet inside each tracker `.xlsx` workbook (automatically excluded from Daily Tracker tabs, Scratch Sheet tabs, Rollover, and deletion) storing structured key-value rows:
-    - `agentName` & `agentUuid` (immutable owner identity for the workbook)
-    - Associated workbook-level settings (e.g., `profileName`, `schemaVersion` / `appVersion`, active column mapping overrides, custom form layout JSON, and backup/mirror preferences) so critical tracker settings travel directly with the `.xlsx` file even across devices or browsers.
-  - **Auto-Sync on Load/Save**: When opening a workbook with an existing `TrackerConfig` tab, read its metadata safely without overwriting local unsaved edits, and sync updated identity/workbook settings back to `TrackerConfig` on save.
-
----
-
-### 📂 Queue #3 — Team Root Directory Auto-Scaffolding & Startup `.json` Config
-- **Status**: 📋 Planned *(Queued Next)*
-- **Proposal**:
-  - **1-Click Team Root Auto-Scaffolding (OneDrive → SharePoint Portable)**: Once a user grants `showDirectoryPicker({ mode: 'readwrite' })` on a single synced **Team Root Folder** (OneDrive or a locally synced SharePoint Document Library), TrackerUI automatically creates the canonical folder hierarchy via `getDirectoryHandle(name, { create: true })` so migrating storage locations requires zero manual folder setup:
-    - `_Config/` (team presets, schema contract, startup `trackerui-config.json`)
-    - `_Templates/` (master monthly `.xlsx` templates)
-    - `_ViewOnly_JSON/` (fast per-agent JSON mirrors: `mirror_<agentUuid>.json`)
-    - `_SharedQueue/` (conflict-free per-ticket queue & claim files)
-    - `Agents/<AgentName>/` (primary working `.xlsx` with hidden `TrackerConfig`, `_Backups/`, and `_State/`)
-  - **Workspace `.json` Config & Startup Auto-Check**: Extend `Export Workspace Config (.json)` / `Import Workspace Config (.json)` to store **Agent Name**, **Agent UUIDv4**, and per-profile folder names/relative subpaths (`agentSubPath`, `supervisorSubPath`, `templatesSubPath`, `backupsSubPath`, `lastWorkbookName`), with an automatic startup check (`_Config/trackerui-config.json`) that resolves subfolders from the granted Team Root handle or displays a guided 1-click **"Connect Expected Folder"** prompt.
-
----
-
-### 💾 Queue #4 — JSON View-Only Mirrors, Shared Request Queue & NoSQL Chrome-Wipe Recovery (Separate Aggregator Repo)
-- **Status**: 📋 Planned *(Queued After Queues #1–#3)*
-- **Proposal**:
-  - **Per-Agent `.json` View-Only Mirrors (`_ViewOnly_JSON/mirror_<agentUuid>.json`)**:
-    - Replace legacy `(VIEW ONLY).xlsx` mirror writes with fast (~2–5ms), lock-free per-agent `.json` mirrors containing normalized rows, `agentUuid`, `agentName`, `schemaVersion`, `appVersion`, `lastAccessed`, `carryCount`, and active schema metadata.
-    - Keep `(VIEW ONLY).xlsx` behind an optional **"Legacy Excel Mirror"** toggle during migration so supervisors have zero downtime while the standalone Aggregator is built.
-  - **Conflict-Free Shared Request Queue (`_SharedQueue/`)**:
-    - Avoid multi-writer OneDrive/SharePoint sync collisions by using a file-per-record NoSQL layout: `_SharedQueue/items/<trackingUuid>.json` for shared/queued tickets and `_SharedQueue/claims/<trackingUuid>__<agentUuid>.json` for agent claims (resolved deterministically by earliest `claimedAt` + `agentUuid` tiebreaker if two agents claim inside the same sync window).
-  - **Private Browser State NoSQL JSON Export/Restore (`_State/state_<agentUuid>.json`)**:
-    - Full document-style JSON snapshot of `IndexedDB` metadata + `localStorage` state (agent identity, tracker profiles, column mappings, form layouts, action category overrides, row last-accessed timestamps, Row-1 unbold preferences, open scratch tabs, UI theme/font scale, and folder subpath descriptors) to recover cleanly after a Chrome site-data or profile wipe.
-  - **Separate Aggregator & DB Manager Project + Shared `CONTRACT.md`**:
-    - Build the **Supervisor Aggregator & DB Manager** in its own separate project and Git repository to isolate reporting/analytics changes from the production agent client.
-    - Maintain a concise, versioned **`CONTRACT.md`** (defining canonical folder paths, `schemaVersion` payloads like `trackerui.mirror.v1` / `trackerui.queue.v1` / `trackerui.state.v1`, read/write ownership boundaries, and a brief contract-change log) so both projects stay mutually aware without needing to read each other's codebases.
+  - **Explicit Ledger Binding (`ledgerId` UUIDv4 via `_Config/ledger-manifest.json`)**: ✅ Implemented in `v1.21.0` (TrackerUI side)
+    - Bind TrackerUI profiles and workbooks explicitly to a `ledgerId` (stored in `_Config/ledger-manifest.json`, `_Config/trackerui-config.json`, per-profile settings, and the hidden `TrackerConfig` sheet) rather than relying solely on directory paths. LedgerUI validates `payload.ledgerId === activeLedgerId` on ingestion.
+  - **Per-Agent, Per-Workbook `.json` View-Only Mirrors (`_ViewOnly_JSON/mirror_<agentUuid>__<workbookSlug>.json`)**: ✅ Implemented in `v1.21.0` (TrackerUI side)
+    - Auto-write fast (~2–10ms), lock-free `.json` mirrors (`trackerui.mirror.v1`) on every save when linked to a `ledgerId`, containing deduplicated `records[]` (latest fields, aggregated chronological notes, `carryCount`, `overdueMetrics`, `lastAccessedAt`, custom schema values) **plus** a compact per-record `timeline[]` so multiple months and department profiles coexist without overwriting each other.
+    - Keep `(VIEW ONLY).xlsx` ON by default during migration with a per-profile **"Legacy Excel Mirror"** toggle so teams can disable it once **LedgerUI** is live.
+  - **Conflict-Free Shared Request Queue (`_SharedQueue/`)**: ✅ Implemented in `v1.21.0` (TrackerUI side)
+    - Both **LedgerUI** and **TrackerUI** can post unassigned tickets to `_SharedQueue/items/<trackingUuid>.json` (`trackerui.queue.item.v1`).
+    - Agents claim tickets in **TrackerUI** via `_SharedQueue/claims/<trackingUuid>__<agentUuid>.json` (`trackerui.queue.claim.v1`), importing the row into their active daily tab (resolved deterministically by earliest `claimedAt` + `agentUuid` tiebreaker).
+  - **Private Browser State NoSQL JSON Export/Restore (`Agents/<AgentName>/_State/state_<agentUuid>.json`)**: ✅ Implemented in `v1.21.0`
+    - Auto-snapshot `localStorage` + `IndexedDB` metadata (`trackerui.state.v1`) on config/save changes with automated plain-English wipe-recovery detection on folder connect and manual 1-click **Restore Settings from `_State/`**.
+  - **CSV & XLSX Export Options**: ✅ Implemented in `v1.21.0` (TrackerUI `.csv` export); LedgerUI `.csv`/`.xlsx` queued next
+    - **TrackerUI**: Quick **`Export Current View (.csv)`** button (UTF-8 BOM, RFC-4180) alongside `.xlsx` saves.
+    - **LedgerUI**: Export **Current Filtered View** or **Full Ledger** as `.csv` (flat RFC-4180) or styled multi-tab `.xlsx` (`Master Ledger`, `KPI & Category Summary`, `Agent Breakdown`) with an optional metadata toggle (`trackingUuid`, `agentName`, `carryCount`, ledger overlays).
+  - **Separate **LedgerUI** Team Ledger & Shared-Queue Appliance (`Projects/LedgerUI`) + Shared [`CONTRACT.md`](CONTRACT.md)**: 📋 Queued Next
+    - Build **LedgerUI** in its own sibling repository (`Projects/LedgerUI`) as a zero-build modular Vanilla HTML/CSS/JS PWA powered by `IndexedDB` + the OneDrive/SharePoint JSON store—designed as an independent **team ledger & shared-queue appliance** (not just a supervisor-only viewer) with clean separation of concerns, supporting actor-owned `_Ledger/overlays_<actorUuid>.json` annotations and reserving `_Inbox/<agentUuid>/` for future bidirectional sync.
 
 ---
 
@@ -61,10 +31,10 @@ This document maintains the roadmap, feature requests, planned enhancements, and
 
 | Feature / Suggestion | Subsystem | Status | Description & Architecture |
 |---|---|---|---|
-| **1. Rolling Daily, Pre-Action & Version-Upgrade Backups (`_Backups/`)** | *Workbook I/O / Safety* | 📋 Planned *(Queued #1)* | Capped 5–7 day `.xlsx` ring buffer + `SHA-256` dedup + automatic pre-version-upgrade & pre-rollover/delete safety snapshots with an in-app **Restore from Backup** picker. |
-| **2. Agent Identity (`Agent Name` + `UUIDv4`) & Hidden `TrackerConfig` Sheet** | *Identity / Workbook I/O* | 📋 Planned *(Queued #2)* | Enter Agent Name & generate persistent `UUIDv4` in TrackerUI; persist identity & workbook-level settings in a hidden `TrackerConfig` Excel sheet so settings travel with the workbook. |
-| **3. Team Root Auto-Scaffolding & Startup `.json` Config** | *Config / Onboarding* | 📋 Planned *(Queued #3)* | Auto-create canonical OneDrive/SharePoint folder tree from a single Team Root handle (`{ create: true }`), store agent identity + subpaths in `.json`, and auto-check `_Config/trackerui-config.json` on startup. |
-| **4. JSON Mirrors, Shared Queue, Wipe Recovery & Separate Aggregator Repo** | *Sync / Persistence / Multi-Repo* | 📋 Planned *(Queued #4)* | Lock-free per-agent `.json` mirrors (`_ViewOnly_JSON/`), conflict-free per-ticket `_SharedQueue/`, Chrome-wipe `IndexedDB`+`localStorage` JSON snapshots (`_State/`), and a separate Aggregator repo synced via `CONTRACT.md`. |
+| **1. Rolling Daily, Pre-Action & Version-Upgrade Backups (`_Backups/`)** | *Workbook I/O / Safety* | ✅ Implemented in `v1.20.0` | Capped 7-day `.xlsx` daily ring buffer + `SHA-256` dedup + automatic pre-version-upgrade & pre-rollover/delete safety snapshots with an in-app **Workbook Backups & Restore** picker (`#backupRestoreModal`). |
+| **2. Agent Identity Schema (`Agent Name`, `UUIDv4`, `Role`, `Default View`) & Hidden `TrackerConfig` Sheet** | *Identity / Workbook I/O* | ✅ Implemented in `v1.20.0` | Enter Agent Name, generate persistent `UUIDv4`, and optionally set a non-restrictive `role` & `defaultView` (`#agentIdentityModal`); persist identity & workbook-level settings in a hidden `TrackerConfig` Excel sheet. |
+| **3. Team Root Auto-Scaffolding & Startup `.json` Config** | *Config / Onboarding* | ✅ Implemented in `v1.20.0` | Auto-create canonical OneDrive/SharePoint folder tree from a single Team Root handle (`{ create: true }`), store agent identity + subpaths in `.json`, and auto-check `_Config/trackerui-config.json` on startup. |
+| **4. JSON Mirrors, Shared Queue, Wipe Recovery, CSV Export & LedgerUI Appliance** | *Sync / Persistence / Multi-Repo* | ⏳ Partially Implemented (`v1.21.0`) | TrackerUI client side implemented in `v1.21.0` (`ledgerId` manifest, `_ViewOnly_JSON/`, `_SharedQueue/`, plain-English `_State/` auto-hydration, and `.csv` export); standalone **LedgerUI** repo (`Projects/LedgerUI`) queued next. |
 | **Custom Ticket ID Schemas** | *Core UI / Editors* | 📋 Planned | Settings input to define custom ticket formats via Regular Expressions, removing hardcoded validations for greater queue flexibility. |
 | **In-Cell Validation Dropdowns** | *Scratch Sheets* | 📋 Planned | Map IndexedDB validation lists to custom columns using isolated `<select>` nodes that bypass the grid's multi-cell selection event bubbling. |
 | **Charts & Visual Analytics Panel (Phase 1 & 2)** | *Daily Tracker / Scratch Sheets / Supervisor Rollup* | 📋 Planned | Native SVG (zero-dependency) or offline-cached Chart.js visual cards for Daily Request Volume/Status breakdown, Title Tracking Red/Yellow/Green bucket progress, and Multi-Workbook Supervisor Category trends, with optional image/HTML export. |
@@ -72,7 +42,14 @@ This document maintains the roadmap, feature requests, planned enhancements, and
 
 ---
 
-## 2. Newly & Recently Implemented Features (`v1.17.0` – `v1.19.10`)
+## 2. Newly & Recently Implemented Features (`v1.17.0` – `v1.20.0`)
+
+### 🛡️ Rolling `_Backups/`, Agent Identity & Hidden `TrackerConfig`, and Team Root Auto-Scaffolding (`v1.20.0`)
+- **Status**: ✅ Implemented in `v1.20.0`
+- **Delivered**:
+  - **Queue #1 — Rolling Daily, Pre-Version & Pre-Action Backups (`_Backups/`) (`index.html`, `css/styles.css`, `js/core-ui.js`, `js/workbook-io.js`, `js/tracker-table.js`, `js/rollover.js`)**: Automatic `SHA-256`-deduplicated daily snapshots (7-day cap), pre-version-upgrade safety copies before first write after an `APP_VERSION` bump, pre-action snapshots before Smart Rollover / Batch Delete / Day Tab delete, and the **Workbook Backups & Restore** modal (`#backupRestoreModal`) with 1-click Snapshot, Restore, and Download.
+  - **Queue #2 — Agent Identity Schema & Hidden `TrackerConfig` Sheet (`index.html`, `css/styles.css`, `js/core-ui.js`, `js/workbook-io.js`)**: Added `#agentIdentityModal` (`agentName`, immutable `agentUuid`, optional non-restrictive `role`, and startup `defaultView` routing) synced bidirectionally with a hidden `TrackerConfig` worksheet inside each `.xlsx` workbook alongside schema overrides, form layouts, and table column widths.
+  - **Queue #3 — Team Root Directory Auto-Scaffolding & Startup `.json` Config (`index.html`, `js/core-ui.js`, `js/workbook-io.js`)**: Added 1-click **Auto-Scaffold Team Root Folder...** (`#btnScaffoldTeamRoot`) creating `_Config/`, `_Templates/`, `_ViewOnly_JSON/`, `_SharedQueue/`, and `Agents/<AgentName>/{_Backups/, _State/}`, writing `_Config/trackerui-config.json`, extending `.json` config export/import to `TrackerUI_WorkspaceConfig_v2`, and auto-checking startup JSON configs on folder connect/reconnect.
 
 ### 🟠 Orange Pulsing Update Alert, Completed Green Rows, Toggle Switches, Compact Headers, Duplicate UUID Reuse & `TrackerConfig` Guard (`v1.19.10`)
 - **Status**: ✅ Implemented in `v1.19.10`
@@ -231,20 +208,21 @@ This document maintains the roadmap, feature requests, planned enhancements, and
 
 | Concept | Status | Rationale |
 |---|---|---|
-| **Cross-Queue Ticket Claiming (Tombstoning)** | ⏸️ Parked | Manual dual-write transfer of tickets between agent workbooks. Intentionally parked to prioritize core workflow stability before introducing cross-file mutation. |
-| **Hidden UUID Configuration Sheets (`TrackerConfig`)** | 📋 Promoted to Section 1 | Promoted to **Queue #2** in Section 1 for Agent Name, Agent UUIDv4, and associated workbook-level settings stored directly in a hidden `TrackerConfig` tab. |
-| **Nested Agent JSON Config Storage** | ⏸️ Parked | Saving a `settings.json` file inside a nested agent directory for state persistence. Parked for now (manual `.json` export/import is implemented). |
+| **Cross-Queue Ticket Claiming (Direct Workbook Tombstoning)** | 🔄 Superseded by Queue #4 (**LedgerUI**) | Direct workbook-to-workbook tombstoning is superseded by the planned **LedgerUI** database & conflict-free `_SharedQueue/` claim architecture in Queue #4. |
+| **Hidden UUID Configuration Sheets (`TrackerConfig`)** | ✅ Implemented in `v1.20.0` | Delivered in **Queue #2** (`v1.20.0`) storing Agent Name, Agent UUIDv4, optional Role/Default View, and workbook-level settings in a hidden `TrackerConfig` tab. |
+| **Nested Agent JSON Config Storage** | ✅ Implemented in `v1.20.0` | Delivered in **Queue #3** (`v1.20.0`) via `_Config/trackerui-config.json` and `Agents/<AgentName>/_State/trackerui-config.json` (with full Chrome-wipe state snapshots queued in Queue #4). |
 | **Mass Report Filter (380,000-Row Client-Side `Set` Filter)** | ⏸️ Parked | Explicitly parked. High memory overhead; requires `{ header: 1 }` stream parsing to avoid V8 memory crashes. |
 | **Smart Scratchpad (Real-Time Regex Lot # & Title Extractor)** | ⏸️ Parked | Split-pane scratchpad with automated regex scraping for 8-digit lot numbers. Parked in favor of Excel-like in-app scratch sheet tabs (`v1.15.0`). |
 | **Chart.js Metric View for Current Data** | 📋 Promoted to Section 1 | Superseded by the **Charts & Visual Analytics Panel (Phase 1 & 2)** proposal in Section 1 above (preferring lightweight zero-dependency SVG charts first, with optional Chart.js UMD if needed). |
 
 ---
 
-## 5. Architecture Decisions & Decided Against
+## 5. Established Architecture Decisions (Implemented vs. Decided Against)
 
-| Decision | Date | Reason / Alternative Chosen |
-|---|---|---|
-| **Excluding `Master Accounts` Tab from New Monthly Workbooks** | `2026-11` | Creating a new monthly workbook no longer requires or creates a `Master Accounts` sheet. Bidirectional Broker ↔ Master # auto-fill automatically learns from existing entries across daily tabs. |
-| **Pure Immutable UUIDv4 vs. Ticket # Primary Key** | `2026-10` | Ticket numbers are optional metadata that may be omitted or updated later. Hidden Column K/L strictly holds a pure 36-character UUIDv4 (`crypto.randomUUID()`) as the immutable row key. |
-| **Directory-Based I/O (`showDirectoryPicker`) vs. File Picker** | `2026-10` | Directory handles allow automatic monthly workbook discovery, template cloning, and background dual-write mirroring (`<Workbook> (VIEW ONLY).xlsx`) without repeated file-dialog prompts. |
-| **Zero-Build PWA Structure vs. Bundlers / Frameworks** | `2026-10` | No Vite, Webpack, npm, or React. Keeps the app directly runnable on `localhost` (VS Code Live Server) and GitHub Pages (`https://`). |
+| Implemented Choice | Decided Against | Date | Rationale |
+|---|---|---|---|
+| **IndexedDB + JSON NoSQL Store (`LedgerUI` Appliance)** | Ring-buffer `.xlsx` mirror synchronization | `2026-11` | Per-agent, per-workbook `.json` mirrors (`_ViewOnly_JSON/`) + IndexedDB indexing eliminate Desktop Excel file locks and OneDrive multi-writer contention while powering the shared queue (`_SharedQueue/`) and CSV/XLSX exports cleanly. |
+| **Exclude `Master Accounts` Tab from New Monthly Workbooks** | Auto-generating a `Master Accounts` tab | `2026-11` | Creating a new monthly workbook no longer requires or creates a `Master Accounts` sheet. Bidirectional Broker ↔ Master # auto-fill automatically learns from existing entries across daily tabs. |
+| **Pure Immutable UUIDv4 Primary Keys (Hidden Col K/L)** | Using Ticket # as Primary Key | `2026-10` | Ticket numbers are optional metadata that may be omitted or updated later. Hidden Column K/L strictly holds a pure 36-character UUIDv4 (`crypto.randomUUID()`) as the immutable row key. |
+| **Directory-Based I/O (`showDirectoryPicker`)** | Single-file `showOpenFilePicker` | `2026-10` | Directory handles allow automatic monthly workbook discovery, template cloning, `_Backups/` management, and background dual-write mirroring without repeated file-dialog prompts. |
+| **Zero-Build Vanilla PWA Structure** | Bundlers / Frameworks (Vite, Webpack, React) | `2026-10` | Keeps the app directly runnable on `localhost` (VS Code Live Server) and GitHub Pages (`https://`) with zero build steps. |

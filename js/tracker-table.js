@@ -2314,6 +2314,10 @@ async function executeBatchDeleteSelected() {
   const currentTab = sheetSelect.value;
   await loadWorkbookFromDisk(currentTab);
 
+  if (typeof createWorkbookBackupSnapshot === 'function' && workingFileHandle) {
+    await createWorkbookBackupSnapshot('pre-delete', { fileName: workingFileHandle.name, silent: true });
+  }
+
   const bySheet = new Map();
   itemsToDelete.forEach(item => {
     if (!bySheet.has(item.sheetName)) {
