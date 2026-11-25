@@ -353,11 +353,13 @@ header {
   border-color: #f97316;
 }
 
-#btnToolsMenu.has-update-indicator {
+#btnToolsMenu.has-update-indicator,
+#btnSetupMenu.has-update-indicator {
   position: relative;
 }
 
-#btnToolsMenu.has-update-indicator::after {
+#btnToolsMenu.has-update-indicator::after,
+#btnSetupMenu.has-update-indicator::after {
   content: '';
   position: absolute;
   top: -3px;

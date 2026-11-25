@@ -670,11 +670,9 @@ const FONT_SCALE_MAX = 125;
 const FONT_SCALE_STEP = 5;
 
 const VALID_AGENT_ROLES = ['agent', 'supervisor', 'lead'];
-const VALID_DEFAULT_VIEWS = ['daily-tracker', 'master-rollup', 'view-only-inspector', 'first-scratch'];
+const VALID_DEFAULT_VIEWS = ['daily-tracker', 'view-only-inspector', 'first-scratch'];
 
-function getDefaultViewForRole(role) {
-  const cleanRole = String(role || 'agent').trim().toLowerCase();
-  if (cleanRole === 'supervisor') return 'master-rollup';
+function getDefaultViewForRole(_role) {
   return 'daily-tracker';
 }
 
@@ -815,8 +813,7 @@ const btnOpenViewOnly = document.getElementById('btnOpenViewOnly');
 const btnRollover = document.getElementById('btnRollover');
 const btnNewEntry = document.getElementById('btnNewEntry');
 
-// Appearance & Popover Tools Menu Elements
-const headerThemeGroup = document.getElementById('headerThemeGroup');
+// Appearance & Popover Tools / Setup Menu Elements
 const menuThemeGroup = document.getElementById('menuThemeGroup');
 const menuThemeHint = document.getElementById('menuThemeHint');
 const fontSizeSlider = document.getElementById('fontSizeSlider');
@@ -828,6 +825,9 @@ const btnResetFontSize = document.getElementById('btnResetFontSize');
 const toolsMenuWrap = document.getElementById('toolsMenuWrap');
 const btnToolsMenu = document.getElementById('btnToolsMenu');
 const toolsMenuDropdown = document.getElementById('toolsMenuDropdown');
+const setupMenuWrap = document.getElementById('setupMenuWrap');
+const btnSetupMenu = document.getElementById('btnSetupMenu');
+const setupMenuDropdown = document.getElementById('setupMenuDropdown');
 const menuSelectAgentFolder = document.getElementById('menuSelectAgentFolder');
 const agentDirLabel = document.getElementById('agentDirLabel');
 const btnResetAgentDir = document.getElementById('btnResetAgentDir');
@@ -842,7 +842,6 @@ const btnOpenAgentIdentity = document.getElementById('btnOpenAgentIdentity');
 const menuAgentIdentityLabel = document.getElementById('menuAgentIdentityLabel');
 const menuAgentRoleTag = document.getElementById('menuAgentRoleTag');
 const menuOpenViewOnly = document.getElementById('menuOpenViewOnly');
-const menuOpenMasterRollup = document.getElementById('menuOpenMasterRollup');
 const menuOpenSharedQueue = document.getElementById('menuOpenSharedQueue');
 const btnOpenSharedQueue = document.getElementById('btnOpenSharedQueue');
 const sharedQueueCountBadge = document.getElementById('sharedQueueCountBadge');
@@ -907,7 +906,6 @@ function applyThemeToDOM() {
       btn.setAttribute('aria-pressed', String(active));
     });
   };
-  updateSegButtons(headerThemeGroup);
   updateSegButtons(menuThemeGroup);
 
   if (menuThemeHint) {
@@ -979,7 +977,7 @@ if (systemLightMediaQuery) {
   }
 }
 
-[headerThemeGroup, menuThemeGroup].forEach(groupEl => {
+[menuThemeGroup].forEach(groupEl => {
   if (!groupEl) return;
   groupEl.addEventListener('click', (e) => {
     const btn = e.target.closest('.theme-seg-btn');
@@ -1301,27 +1299,6 @@ const btnResetSchemaMapper = document.getElementById('btnResetSchemaMapper');
 const btnCancelSchemaMapper = document.getElementById('btnCancelSchemaMapper');
 const btnSaveSchemaMapper = document.getElementById('btnSaveSchemaMapper');
 
-// Supervisor Multi-Workbook Master Rollup Modal DOM Elements (v1.17.0)
-const masterRollupModal = document.getElementById('masterRollupModal');
-const masterRollupTitle = document.getElementById('masterRollupTitle');
-const masterRollupSubtitle = document.getElementById('masterRollupSubtitle');
-const masterRollupWorkerBadge = document.getElementById('masterRollupWorkerBadge');
-const btnPickMasterRollupFolder = document.getElementById('btnPickMasterRollupFolder');
-const btnExportMasterRollupXlsx = document.getElementById('btnExportMasterRollupXlsx');
-const masterRollupSummaryGrid = document.getElementById('masterRollupSummaryGrid');
-const masterRollupCategoryBar = document.getElementById('masterRollupCategoryBar');
-const masterRollupSourceMode = document.getElementById('masterRollupSourceMode');
-const masterRollupWorkbookFilter = document.getElementById('masterRollupWorkbookFilter');
-const masterRollupCategoryFilter = document.getElementById('masterRollupCategoryFilter');
-const masterRollupStatusFilter = document.getElementById('masterRollupStatusFilter');
-const masterRollupDedupCheck = document.getElementById('masterRollupDedupCheck');
-const masterRollupSearchInput = document.getElementById('masterRollupSearchInput');
-const masterRollupStatsText = document.getElementById('masterRollupStatsText');
-const masterRollupHead = document.getElementById('masterRollupHead');
-const masterRollupBody = document.getElementById('masterRollupBody');
-const btnRefreshMasterRollup = document.getElementById('btnRefreshMasterRollup');
-const btnCloseMasterRollup = document.getElementById('btnCloseMasterRollup');
-
 // Agent Identity Modal & Backup Restore Modal DOM Elements (v1.20.0)
 const agentIdentityModal = document.getElementById('agentIdentityModal');
 const agentIdentityRoleBadge = document.getElementById('agentIdentityRoleBadge');
@@ -1520,20 +1497,38 @@ function generateTrackingGuid() {
   });
 }
 
-// --- POPOVER TOOLS MENU LOGIC ---
+// --- POPOVER TOOLS & SETUP MENUS LOGIC ---
 function closeToolsMenu() {
-  toolsMenuDropdown.classList.remove('open');
-  btnToolsMenu.classList.remove('open');
+  if (toolsMenuDropdown) toolsMenuDropdown.classList.remove('open');
+  if (btnToolsMenu) btnToolsMenu.classList.remove('open');
+  if (setupMenuDropdown) setupMenuDropdown.classList.remove('open');
+  if (btnSetupMenu) btnSetupMenu.classList.remove('open');
 }
 
-btnToolsMenu.addEventListener('click', (e) => {
-  e.stopPropagation();
-  const isOpen = toolsMenuDropdown.classList.toggle('open');
-  btnToolsMenu.classList.toggle('open', isOpen);
-});
+if (btnToolsMenu && toolsMenuDropdown) {
+  btnToolsMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (setupMenuDropdown) setupMenuDropdown.classList.remove('open');
+    if (btnSetupMenu) btnSetupMenu.classList.remove('open');
+    const isOpen = toolsMenuDropdown.classList.toggle('open');
+    btnToolsMenu.classList.toggle('open', isOpen);
+  });
+}
+
+if (btnSetupMenu && setupMenuDropdown) {
+  btnSetupMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (toolsMenuDropdown) toolsMenuDropdown.classList.remove('open');
+    if (btnToolsMenu) btnToolsMenu.classList.remove('open');
+    const isOpen = setupMenuDropdown.classList.toggle('open');
+    btnSetupMenu.classList.toggle('open', isOpen);
+  });
+}
 
 document.addEventListener('click', (e) => {
-  if (toolsMenuWrap && !toolsMenuWrap.contains(e.target)) {
+  const inTools = toolsMenuWrap && toolsMenuWrap.contains(e.target);
+  const inSetup = setupMenuWrap && setupMenuWrap.contains(e.target);
+  if (!inTools && !inSetup) {
     closeToolsMenu();
   }
 });
@@ -1554,10 +1549,6 @@ document.addEventListener('keydown', (e) => {
     }
     if (schemaMapperModal && schemaMapperModal.classList.contains('open')) {
       schemaMapperModal.classList.remove('open');
-      return;
-    }
-    if (masterRollupModal && masterRollupModal.classList.contains('open')) {
-      masterRollupModal.classList.remove('open');
       return;
     }
     if (agentIdentityModal && agentIdentityModal.classList.contains('open')) {
@@ -2039,7 +2030,7 @@ if (typeof document !== 'undefined') {
 }
 
 // --- 9. APP VERSION, MULTI-TAB INSTANCE LOCKING, CHROME CHECK & PWA SERVICE WORKER ---
-const APP_VERSION = 'v1.21.0';
+const APP_VERSION = 'v1.22.0';
 
 function syncAppVersionDOM() {
   if (typeof document === 'undefined') return;
@@ -2515,7 +2506,9 @@ function showPwaUpdateBanner() {
     appVersionTag.textContent = `${APP_VERSION} • Update Ready`;
     appVersionTag.title = `A newer version of TrackerUI is available — click to refresh and apply the update`;
   }
-  if (btnToolsMenu) {
+  if (btnSetupMenu) {
+    btnSetupMenu.classList.add('has-update-indicator');
+  } else if (btnToolsMenu) {
     btnToolsMenu.classList.add('has-update-indicator');
   }
   if (btnCheckForUpdates) {

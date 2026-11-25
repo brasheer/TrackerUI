@@ -8,7 +8,20 @@ This document records the version release history, major feature rollouts, bug f
 
 ## Version Release History
 
-### `v1.21.0` (Current — `meerkat`)
+### `v1.22.0` (Current — `meerkat`)
+- **🎛️ Split Header Menus (`🛠️ Tools ▾` + `⚙️ Setup ▾`) & Removed Header Theme Bar (`index.html`, `css/styles.css`, `js/core-ui.js`, `js/workbook-io.js`)**:
+  - Removed the Light/Auto/Dark segmented switcher from the primary header bar to free horizontal space.
+  - Split the single `Tools & Setup` dropdown into two focused menus:
+    - **`🛠️ Tools ▾`**: Everyday workflow actions at your fingertips (**Active Day Tab Management**, **Shared Request Queue**, **Create New Scratch Sheet**, **Open View-Only Mirror**, **Export Current View (.csv)**, and **Batch Delete Mode**).
+    - **`⚙️ Setup ▾`**: **Appearance & Display** right at the top (Light/Auto/Dark theme, Text Size slider, Reset Table Column Widths), followed by **Agent Identity**, **Directories & Mirroring**, **Workbook, Schema & Backups**, and **Recovery, Config & Updates**.
+- **👋 Auto-Prompt for Agent Name on First Folder Connect (`js/workbook-io.js`)**:
+  - Added `ensureAgentNameConfiguredOnConnect()` after connecting/reconnecting a folder: if no `agentName` was hydrated from `_State/`, `_Config/`, or `TrackerConfig` (e.g., onboarding a legacy workbook-only agent), TrackerUI automatically prompts for the user's Agent Name (pre-suggesting the folder name when sensible) and immediately stamps `TrackerConfig` and `_ViewOnly_JSON/`.
+- **🧹 Deprecated In-App Supervisor Multi-Workbook Master Rollup (`index.html`, `js/core-ui.js`, `js/workbook-io.js`, `FUTURE_FEATURES.md`)**:
+  - Removed `#menuOpenMasterRollup`, `#masterRollupModal`, and the legacy Web Worker `.xlsx` aggregation loop from TrackerUI, moving cross-agent aggregation cleanly into the standalone **LedgerUI** appliance.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v60'` in [`sw.js`](sw.js) and synced `?v=1.22.0` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.21.0` (`meerkat`)
 - **🔗 Explicit `ledgerId` Binding & Shared Contract (`CONTRACT.md`, `index.html`, `js/core-ui.js`, `js/workbook-io.js`)**:
   - Added [`CONTRACT.md`](CONTRACT.md) defining the canonical `v1` schemas (`trackerui.ledger.v1`, `trackerui.mirror.v1`, `trackerui.queue.item.v1`, `trackerui.queue.claim.v1`, `ledgerui.overlay.v1`, `trackerui.state.v1`) and strict per-writer ownership boundaries across `_Config/`, `_ViewOnly_JSON/`, `_SharedQueue/`, `_Ledger/`, `_State/`, and reserved `_Inbox/`.
   - Auto-generates and reads `_Config/ledger-manifest.json` (`ensureOrReadLedgerManifest`) during Team Root scaffolding and folder connection, binding active tracker profiles, `.json` workspace configs, and hidden `TrackerConfig` workbook sheets explicitly by `ledgerId` (UUIDv4).

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TrackerUI v1.21.0</title>
+  <title>TrackerUI v1.22.0</title>
 
   <!-- PWA Meta & Manifest -->
   <meta name="theme-color" id="metaThemeColor" content="#0f172a">
@@ -18,7 +18,7 @@
 
   <!-- ExcelJS preserves cell styles, column widths, and hidden columns -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-  <link rel="stylesheet" href="css/styles.css?v=1.21.0">
+  <link rel="stylesheet" href="css/styles.css?v=1.22.0">
 </head>
 <body>
 
@@ -32,7 +32,7 @@
         </svg>
       </div>
       <h1>TrackerUI</h1>
-      <span class="version-tag" id="appVersionTag" data-app-version title="TrackerUI v1.21.0 — Click to check for updates &amp; refresh app cache">v1.21.0</span>
+      <span class="version-tag" id="appVersionTag" data-app-version title="TrackerUI v1.22.0 — Click to check for updates &amp; refresh app cache">v1.22.0</span>
     </div>
 
     <div class="header-actions">
@@ -67,38 +67,6 @@
         <span>Rollover / Sync</span>
       </button>
 
-      <!-- Quick Theme Switcher (Light / Auto / Dark) -->
-      <div class="theme-segmented" id="headerThemeGroup" role="group" aria-label="Color theme mode">
-        <button type="button" class="theme-seg-btn" data-theme-choice="light" title="Light Mode">
-          <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="10" cy="10" r="3.5"></circle>
-            <line x1="10" y1="2" x2="10" y2="4"></line>
-            <line x1="10" y1="16" x2="10" y2="18"></line>
-            <line x1="4.3" y1="4.3" x2="5.7" y2="5.7"></line>
-            <line x1="14.3" y1="14.3" x2="15.7" y2="15.7"></line>
-            <line x1="2" y1="10" x2="4" y2="10"></line>
-            <line x1="16" y1="10" x2="18" y2="10"></line>
-            <line x1="4.3" y1="15.7" x2="5.7" y2="14.3"></line>
-            <line x1="14.3" y1="5.7" x2="15.7" y2="4.3"></line>
-          </svg>
-          <span class="theme-seg-label">Light</span>
-        </button>
-        <button type="button" class="theme-seg-btn active" data-theme-choice="auto" title="Automatic (Follow System Light/Dark Preference)">
-          <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="2.5" y="3.5" width="15" height="10" rx="1.5"></rect>
-            <line x1="7" y1="16.5" x2="13" y2="16.5"></line>
-            <line x1="10" y1="13.5" x2="10" y2="16.5"></line>
-          </svg>
-          <span class="theme-seg-label">Auto</span>
-        </button>
-        <button type="button" class="theme-seg-btn" data-theme-choice="dark" title="Dark Mode">
-          <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M15.5 12.8A6.5 6.5 0 0 1 7.2 4.5a6.5 6.5 0 1 0 8.3 8.3Z"></path>
-          </svg>
-          <span class="theme-seg-label">Dark</span>
-        </button>
-      </div>
-
       <!-- In-App User Manual & Reference Guide Button -->
       <button type="button" id="btnOpenUserManual" class="btn-tools-menu btn-with-icon" title="Open the interactive TrackerUI User Manual &amp; Reference Guide">
         <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -108,21 +76,134 @@
         <span>Manual</span>
       </button>
 
-      <!-- Popover Workspace, Appearance & Tools Menu -->
+      <!-- Popover Everyday Workflow Tools Menu -->
       <div class="tools-menu-wrap" id="toolsMenuWrap">
-        <button type="button" id="btnToolsMenu" class="btn-tools-menu btn-with-icon" title="Appearance, workspace directories, view-only mirror, and sheet tools">
+        <button type="button" id="btnToolsMenu" class="btn-tools-menu btn-with-icon" title="Daily tab management, Shared Queue, Scratch Sheets, and CSV export">
           <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="10" cy="10" r="2.5"></circle>
-            <path d="M16.2 12.2a1.2 1.2 0 0 0 .24 1.32l.05.05a1.45 1.45 0 1 1-2.05 2.05l-.05-.05a1.2 1.2 0 0 0-1.32-.24 1.2 1.2 0 0 0-.73 1.1v.14a1.45 1.45 0 1 1-2.9 0v-.07a1.2 1.2 0 0 0-.78-1.1 1.2 1.2 0 0 0-1.32.24l-.05.05a1.45 1.45 0 1 1-2.05-2.05l.05-.05a1.2 1.2 0 0 0 .24-1.32 1.2 1.2 0 0 0-1.1-.73h-.14a1.45 1.45 0 1 1 0-2.9h.07a1.2 1.2 0 0 0 1.1-.78 1.2 1.2 0 0 0-.24-1.32l-.05-.05a1.45 1.45 0 1 1 2.05-2.05l.05.05a1.2 1.2 0 0 0 1.32.24h.06a1.2 1.2 0 0 0 .73-1.1v-.14a1.45 1.45 0 1 1 2.9 0v.07a1.2 1.2 0 0 0 .73 1.1 1.2 1.2 0 0 0 1.32-.24l.05-.05a1.45 1.45 0 1 1 2.05 2.05l-.05.05a1.2 1.2 0 0 0-.24 1.32v.06a1.2 1.2 0 0 0 1.1.73h.14a1.45 1.45 0 1 1 0 2.9h-.07a1.2 1.2 0 0 0-1.1.73Z"></path>
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l1.6-1.6a4.5 4.5 0 0 1-6.2 6.2l-5.6 5.6a1.6 1.6 0 0 1-2.3-2.3l5.6-5.6a4.5 4.5 0 0 1 6.2-6.2L14.7 6.3Z"></path>
           </svg>
-          <span>Tools &amp; Setup</span>
+          <span>Tools</span>
           <svg class="ui-icon chevron-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="4 6 8 10 12 6"></polyline>
           </svg>
         </button>
 
         <div id="toolsMenuDropdown" class="tools-menu-dropdown">
-          <!-- 1. Appearance: Theme & App-Wide Text Size -->
+          <!-- 1. Active Day Tab Management -->
+          <div class="menu-section">
+            <div class="menu-section-title">Active Day Tab Management</div>
+            <button type="button" id="btnAddBlankTab" class="menu-item" disabled>
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3.5" width="14" height="13.5" rx="2"></rect>
+                  <line x1="10" y1="7.5" x2="10" y2="13.5"></line>
+                  <line x1="7" y1="10.5" x2="13" y2="10.5"></line>
+                </svg>
+                <span>New Day Tab (Blank or Rollover)...</span>
+              </span>
+            </button>
+            <button type="button" id="btnRolloverPrevSheet" class="menu-item" disabled title="Carry unfinished requests strictly from the immediately preceding MM-DD-YYYY sheet">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 10h9.5"></path>
+                  <path d="m10 6 4 4-4 4"></path>
+                  <line x1="16" y1="5" x2="16" y2="15"></line>
+                </svg>
+                <span>Rollover from Previous Sheet...</span>
+              </span>
+            </button>
+            <button type="button" id="btnRenameTab" class="menu-item" disabled>
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M13.8 3.5a1.8 1.8 0 0 1 2.5 2.5L6.8 15.5l-3.5.8.8-3.5 9.7-9.3Z"></path>
+                </svg>
+                <span>Rename Current Day Tab...</span>
+              </span>
+            </button>
+            <button type="button" id="btnDeleteTab" class="menu-item menu-item-danger" disabled>
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="3.5 5.5 16.5 5.5"></polyline>
+                  <path d="M7.5 5.5V3.8A1.3 1.3 0 0 1 8.8 2.5h2.4a1.3 1.3 0 0 1 1.3 1.3v1.7"></path>
+                  <path d="M5.5 5.5l.8 11a1.5 1.5 0 0 0 1.5 1.4h4.4a1.5 1.5 0 0 0 1.5-1.4l.8-11"></path>
+                </svg>
+                <span>Delete Current Day Tab...</span>
+              </span>
+            </button>
+          </div>
+
+          <!-- 2. Workspace, Queue & Export -->
+          <div class="menu-section">
+            <div class="menu-section-title">Workspace, Queue &amp; Export</div>
+            <button type="button" id="menuOpenSharedQueue" class="menu-item" disabled title="View, post, and claim unassigned requests in the conflict-free _SharedQueue/ folder">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.5 5.5h13v8.5a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 14V5.5Z"></path>
+                  <path d="M3.5 11.5h3.8l1.2 1.8h3l1.2-1.8h3.8"></path>
+                </svg>
+                <span>Shared Request Queue...</span>
+              </span>
+              <span class="menu-item-tag">_SharedQueue</span>
+            </button>
+            <button type="button" id="menuNewScratchSheet" class="menu-item" disabled title="Create a custom scratch worksheet (e.g., Title Tracking) and open it in an app tab">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="14" height="14" rx="2"></rect>
+                  <line x1="3" y1="8" x2="17" y2="8"></line>
+                  <line x1="8" y1="8" x2="8" y2="17"></line>
+                </svg>
+                <span>Create New Scratch Sheet...</span>
+              </span>
+            </button>
+            <button type="button" id="menuOpenViewOnly" class="menu-item menu-item-highlight" disabled title="Inspect or download the legacy (VIEW ONLY).xlsx mirror workbook">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10Z"></path>
+                  <circle cx="10" cy="10" r="2.5"></circle>
+                </svg>
+                <span>Open View-Only Mirror...</span>
+              </span>
+              <span class="menu-item-tag">Read-Only</span>
+            </button>
+            <button type="button" id="btnExportCurrentViewCsv" class="menu-item" disabled title="Export the currently filtered Daily Tracker view as a clean UTF-8 .csv file">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 3v9.5"></path>
+                  <polyline points="6.5 9 10 12.5 13.5 9"></polyline>
+                  <path d="M3.5 14v2A1.5 1.5 0 0 0 5 17.5h10a1.5 1.5 0 0 0 1.5-1.5v-2"></path>
+                </svg>
+                <span>Export Current View (.csv)</span>
+              </span>
+              <span class="menu-item-tag">CSV</span>
+            </button>
+            <button type="button" id="btnDeleteMode" class="menu-item menu-item-danger" disabled>
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="14" height="14" rx="2.2"></rect>
+                  <polyline points="7 10.2 9.2 12.4 13.4 7.8"></polyline>
+                </svg>
+                <span id="deleteModeLabel">Batch Delete Requests Mode</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Popover Display, Identity, Directories & Config Setup Menu -->
+      <div class="tools-menu-wrap" id="setupMenuWrap">
+        <button type="button" id="btnSetupMenu" class="btn-tools-menu btn-with-icon" title="Display theme, text size, agent identity, folders, workbook setup &amp; recovery">
+          <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="10" cy="10" r="2.5"></circle>
+            <path d="M16.2 12.2a1.2 1.2 0 0 0 .24 1.32l.05.05a1.45 1.45 0 1 1-2.05 2.05l-.05-.05a1.2 1.2 0 0 0-1.32-.24 1.2 1.2 0 0 0-.73 1.1v.14a1.45 1.45 0 1 1-2.9 0v-.07a1.2 1.2 0 0 0-.78-1.1 1.2 1.2 0 0 0-1.32.24l-.05.05a1.45 1.45 0 1 1-2.05-2.05l.05-.05a1.2 1.2 0 0 0 .24-1.32 1.2 1.2 0 0 0-1.1-.73h-.14a1.45 1.45 0 1 1 0-2.9h.07a1.2 1.2 0 0 0 1.1-.78 1.2 1.2 0 0 0-.24-1.32l-.05-.05a1.45 1.45 0 1 1 2.05-2.05l.05.05a1.2 1.2 0 0 0 1.32.24h.06a1.2 1.2 0 0 0 .73-1.1v-.14a1.45 1.45 0 1 1 2.9 0v.07a1.2 1.2 0 0 0 .73 1.1 1.2 1.2 0 0 0 1.32-.24l.05-.05a1.45 1.45 0 1 1 2.05 2.05l-.05.05a1.2 1.2 0 0 0-.24 1.32v.06a1.2 1.2 0 0 0 1.1.73h.14a1.45 1.45 0 1 1 0 2.9h-.07a1.2 1.2 0 0 0-1.1.73Z"></path>
+          </svg>
+          <span>Setup</span>
+          <svg class="ui-icon chevron-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="4 6 8 10 12 6"></polyline>
+          </svg>
+        </button>
+
+        <div id="setupMenuDropdown" class="tools-menu-dropdown">
+          <!-- 1. Appearance & Display (Look & Feel at Top) -->
           <div class="menu-section">
             <div class="menu-section-header-row">
               <span class="menu-section-title">Appearance &amp; Display</span>
@@ -174,9 +255,22 @@
                 <button type="button" id="btnFontIncrease" class="btn-font-step" title="Increase text size">A+</button>
               </div>
             </div>
+
+            <button type="button" id="btnResetTableColWidths" class="menu-item" title="Reset custom resized column widths on the Daily Tracker table back to automatic defaults">
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="4" x2="4" y2="16"></line>
+                  <line x1="16" y1="4" x2="16" y2="16"></line>
+                  <path d="M7.5 10h5"></path>
+                  <polyline points="9.2 8 7.2 10 9.2 12"></polyline>
+                  <polyline points="10.8 8 12.8 10 10.8 12"></polyline>
+                </svg>
+                <span>Reset Table Column Widths</span>
+              </span>
+            </button>
           </div>
 
-          <!-- 1b. Agent Identity & Startup View -->
+          <!-- 2. Agent Identity & Startup View -->
           <div class="menu-section">
             <div class="menu-section-header-row">
               <span class="menu-section-title">Agent Identity &amp; Startup View</span>
@@ -194,7 +288,7 @@
             </button>
           </div>
 
-          <!-- 2. Directories & View-Only Mirror -->
+          <!-- 3. Directories & Mirroring -->
           <div class="menu-section">
             <div class="menu-section-title">Directories &amp; Mirroring</div>
             <div class="menu-item-group">
@@ -249,41 +343,7 @@
                 </svg>
                 <span>Auto-Scaffold Team Root Folder...</span>
               </span>
-              <span class="menu-item-tag">Setup</span>
-            </button>
-
-            <button type="button" id="menuOpenViewOnly" class="menu-item menu-item-highlight" disabled title="Inspect or download the Supervisor (VIEW ONLY).xlsx mirror workbook">
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10Z"></path>
-                  <circle cx="10" cy="10" r="2.5"></circle>
-                </svg>
-                <span>Open View-Only Mirror...</span>
-              </span>
-              <span class="menu-item-tag">Read-Only</span>
-            </button>
-
-            <button type="button" id="menuOpenMasterRollup" class="menu-item" title="Aggregate and classify requests across multiple agent workbooks in the Supervisor or Agent folder">
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="2.5" y="3" width="15" height="4" rx="1"></rect>
-                  <rect x="2.5" y="8.5" width="15" height="4" rx="1"></rect>
-                  <rect x="2.5" y="14" width="15" height="3.5" rx="1"></rect>
-                </svg>
-                <span>Supervisor Multi-Workbook Rollup...</span>
-              </span>
-              <span class="menu-item-tag">Rollup</span>
-            </button>
-
-            <button type="button" id="menuOpenSharedQueue" class="menu-item" disabled title="View, post, and claim unassigned requests in the conflict-free _SharedQueue/ folder">
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M3.5 5.5h13v8.5a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 14V5.5Z"></path>
-                  <path d="M3.5 11.5h3.8l1.2 1.8h3l1.2-1.8h3.8"></path>
-                </svg>
-                <span>Shared Request Queue...</span>
-              </span>
-              <span class="menu-item-tag">_SharedQueue</span>
+              <span class="menu-item-tag">Team Root</span>
             </button>
 
             <label class="menu-checkbox-item" title="Write fast, lock-free JSON view-only mirrors into _ViewOnly_JSON/ for LedgerUI">
@@ -302,10 +362,10 @@
             </label>
           </div>
 
-          <!-- 3. Workbook & Schema -->
+          <!-- 4. Workbook, Schema & Backups -->
           <div class="menu-section">
             <div class="menu-section-header-row">
-              <span class="menu-section-title">Workbook &amp; Schema</span>
+              <span class="menu-section-title">Workbook, Schema &amp; Backups</span>
               <span id="devMockStateBadge" class="menu-meta-hint" style="display:none;">DEV MOCK</span>
             </div>
             <button type="button" id="btnNewWorkbook" class="menu-item" disabled>
@@ -317,14 +377,6 @@
                   <line x1="8" y1="12" x2="12" y2="12"></line>
                 </svg>
                 <span>Create New Monthly Workbook...</span>
-              </span>
-            </button>
-            <button type="button" id="btnRepairSchema" class="menu-item" disabled>
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l2.1-2.1a5 5 0 0 1-6.5 6.5l-5.8 5.8a1.8 1.8 0 0 1-2.5-2.5l5.8-5.8a5 5 0 0 1 6.5-6.5l-2.1 2.1Z"></path>
-                </svg>
-                <span>Bootstrap / Repair Workbook Schema</span>
               </span>
             </button>
             <button type="button" id="btnOpenBackupRestore" class="menu-item" disabled title="View, capture, download, or restore rolling daily, pre-version, and pre-action backups from _Backups/">
@@ -347,6 +399,14 @@
                 <span>Configure Column Mapping...</span>
               </span>
             </button>
+            <button type="button" id="btnRepairSchema" class="menu-item" disabled>
+              <span class="menu-item-left">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l2.1-2.1a5 5 0 0 1-6.5 6.5l-5.8 5.8a1.8 1.8 0 0 1-2.5-2.5l5.8-5.8a5 5 0 0 1 6.5-6.5l-2.1 2.1Z"></path>
+                </svg>
+                <span>Bootstrap / Repair Workbook Schema</span>
+              </span>
+            </button>
             <button type="button" id="menuAddTrackerProfile" class="menu-item" title="Open an additional Department Tracker tab with its own folder and custom column schema">
               <span class="menu-item-left">
                 <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -365,100 +425,15 @@
                 <span>Rename Active Tracker Tab...</span>
               </span>
             </button>
-            <button type="button" id="menuNewScratchSheet" class="menu-item" disabled title="Create a custom scratch worksheet (e.g., Title Tracking) and open it in an app tab">
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="3" y="3" width="14" height="14" rx="2"></rect>
-                  <line x1="3" y1="8" x2="17" y2="8"></line>
-                  <line x1="8" y1="8" x2="8" y2="17"></line>
-                </svg>
-                <span>Create New Scratch Sheet...</span>
-              </span>
-            </button>
             <label class="menu-checkbox-item" id="devMockMenuRow" title="Populate Broker / Master # / Bidder # / Yard # auto-fill using dummy mockMasterAccounts.js test data instead of requiring a Master Accounts Excel sheet">
               <input type="checkbox" id="chkDevMockAccounts">
               <span>Use Mock Master Accounts (Dev Test)</span>
             </label>
           </div>
 
-          <!-- 4. Active Day Tab Management -->
+          <!-- 5. Recovery, Config & Updates -->
           <div class="menu-section">
-            <div class="menu-section-title">Active Day Tab Management</div>
-            <button type="button" id="btnAddBlankTab" class="menu-item" disabled>
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="3" y="3.5" width="14" height="13.5" rx="2"></rect>
-                  <line x1="10" y1="7.5" x2="10" y2="13.5"></line>
-                  <line x1="7" y1="10.5" x2="13" y2="10.5"></line>
-                </svg>
-                <span>New Day Tab (Blank or Rollover)...</span>
-              </span>
-            </button>
-            <button type="button" id="btnRolloverPrevSheet" class="menu-item" disabled title="Carry unfinished requests strictly from the immediately preceding MM-DD-YYYY sheet">
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M4 10h9.5"></path>
-                  <path d="m10 6 4 4-4 4"></path>
-                  <line x1="16" y1="5" x2="16" y2="15"></line>
-                </svg>
-                <span>Rollover from Previous Sheet...</span>
-              </span>
-            </button>
-            <button type="button" id="btnRenameTab" class="menu-item" disabled>
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M13.8 3.5a1.8 1.8 0 0 1 2.5 2.5L6.8 15.5l-3.5.8.8-3.5 9.7-9.3Z"></path>
-                </svg>
-                <span>Rename Current Day Tab...</span>
-              </span>
-            </button>
-            <button type="button" id="btnDeleteTab" class="menu-item menu-item-danger" disabled>
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="3.5 5.5 16.5 5.5"></polyline>
-                  <path d="M7.5 5.5V3.8A1.3 1.3 0 0 1 8.8 2.5h2.4a1.3 1.3 0 0 1 1.3 1.3v1.7"></path>
-                  <path d="M5.5 5.5l.8 11a1.5 1.5 0 0 0 1.5 1.4h4.4a1.5 1.5 0 0 0 1.5-1.4l.8-11"></path>
-                </svg>
-                <span>Delete Current Day Tab...</span>
-              </span>
-            </button>
-          </div>
-
-          <!-- 5. Row Management, Config & App Cache -->
-          <div class="menu-section">
-            <div class="menu-section-title">Row Management, Config &amp; Cache</div>
-            <button type="button" id="btnDeleteMode" class="menu-item menu-item-danger" disabled>
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="3" y="3" width="14" height="14" rx="2.2"></rect>
-                  <polyline points="7 10.2 9.2 12.4 13.4 7.8"></polyline>
-                </svg>
-                <span id="deleteModeLabel">Batch Delete Requests Mode</span>
-              </span>
-            </button>
-            <button type="button" id="btnResetTableColWidths" class="menu-item" title="Reset custom resized column widths on the Daily Tracker table back to automatic defaults">
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <line x1="4" y1="4" x2="4" y2="16"></line>
-                  <line x1="16" y1="4" x2="16" y2="16"></line>
-                  <path d="M7.5 10h5"></path>
-                  <polyline points="9.2 8 7.2 10 9.2 12"></polyline>
-                  <polyline points="10.8 8 12.8 10 10.8 12"></polyline>
-                </svg>
-                <span>Reset Table Column Widths</span>
-              </span>
-            </button>
-            <button type="button" id="btnExportCurrentViewCsv" class="menu-item" disabled title="Export the currently filtered Daily Tracker view as a clean UTF-8 .csv file">
-              <span class="menu-item-left">
-                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M10 3v9.5"></path>
-                  <polyline points="6.5 9 10 12.5 13.5 9"></polyline>
-                  <path d="M3.5 14v2A1.5 1.5 0 0 0 5 17.5h10a1.5 1.5 0 0 0 1.5-1.5v-2"></path>
-                </svg>
-                <span>Export Current View (.csv)</span>
-              </span>
-              <span class="menu-item-tag">CSV</span>
-            </button>
+            <div class="menu-section-title">Recovery, Config &amp; Updates</div>
             <button type="button" id="btnRestoreBrowserState" class="menu-item" disabled title="Restore your personal settings, column layout, and preferences from _State/state_&lt;agentUuid&gt;.json">
               <span class="menu-item-left">
                 <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -508,7 +483,7 @@
                 </svg>
                 <span>Check for Updates &amp; Clear Cache</span>
               </span>
-              <span class="menu-item-meta" data-app-version>v1.20.0</span>
+              <span class="menu-item-meta" data-app-version>v1.22.0</span>
             </button>
           </div>
         </div>
@@ -1680,87 +1655,6 @@
     </div>
   </div>
 
-  <!-- Supervisor Multi-Workbook Master Tracker Rollup Modal -->
-  <div id="masterRollupModal" class="modal-backdrop">
-    <div class="modal modal-xl">
-      <div class="modal-header">
-        <div>
-          <h3 id="masterRollupTitle">Supervisor Multi-Workbook Master Rollup</h3>
-          <div id="masterRollupSubtitle" class="modal-subtitle">Cross-workbook request aggregation &amp; Subtype → Parent Category pipeline</div>
-        </div>
-        <div class="modal-header-right">
-          <span id="masterRollupWorkerBadge" class="badge badge-complete">Background Parser</span>
-          <button type="button" id="btnPickMasterRollupFolder" class="btn-dock-secondary" title="Choose any Supervisor or Team folder to scan">
-            Select Folder...
-          </button>
-          <button type="button" id="btnExportMasterRollupXlsx" class="btn-primary btn-sm" disabled title="Export aggregated Master Rollup to a standalone .xlsx file">
-            Export Rollup (.xlsx)
-          </button>
-        </div>
-      </div>
-
-      <div id="masterRollupSummaryGrid" class="rollup-kpi-grid"></div>
-      <div id="masterRollupCategoryBar" class="rollup-cat-bar"></div>
-
-      <div class="view-only-controls rollup-controls-row">
-        <label for="masterRollupSourceMode" class="control-label">Files</label>
-        <select id="masterRollupSourceMode" title="Choose which .xlsx files in the folder to scan">
-          <option value="auto">Auto (Mirrors if present, else Working)</option>
-          <option value="mirrors">Only (VIEW ONLY).xlsx Mirrors</option>
-          <option value="working">Only Working .xlsx Files</option>
-        </select>
-
-        <select id="masterRollupWorkbookFilter" title="Filter by agent workbook">
-          <option value="__ALL__">All Workbooks</option>
-        </select>
-
-        <select id="masterRollupCategoryFilter" title="Filter by Parent Category">
-          <option value="__ALL__">All Parent Categories</option>
-        </select>
-
-        <select id="masterRollupStatusFilter" title="Filter by Request Status">
-          <option value="__ALL__">All Statuses</option>
-          <option value="__OPEN__">Open / Unfinished Only</option>
-          <option value="__COMPLETE__">Completed / Closed Only</option>
-        </select>
-
-        <label class="checkbox-label rollup-dedup-label" title="Consolidate rolled-over daily rows into one latest state per unique request per workbook">
-          <input type="checkbox" id="masterRollupDedupCheck" checked>
-          <span>Latest per Unique ID</span>
-        </label>
-
-        <input type="text" id="masterRollupSearchInput" class="search-box" placeholder="Search across all aggregated workbooks...">
-        <span id="masterRollupStatsText" class="control-label"></span>
-      </div>
-
-      <div class="view-only-table-wrap">
-        <table>
-          <thead id="masterRollupHead">
-            <tr>
-              <th>Workbook</th>
-              <th>Latest Tab</th>
-              <th>Subject / Primary</th>
-              <th>Ticket #</th>
-              <th>Account / Subtitle</th>
-              <th>Action / Subtype</th>
-              <th>Parent Category</th>
-              <th>Notes</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody id="masterRollupBody">
-            <tr><td colspan="9" class="empty-table-cell">Scanning folder...</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="modal-actions">
-        <button type="button" id="btnRefreshMasterRollup" class="btn-dock-secondary">Rescan Folder</button>
-        <button type="button" id="btnCloseMasterRollup" class="btn-primary">Close</button>
-      </div>
-    </div>
-  </div>
-
   <!-- Agent Identity, Role & Startup Default View Modal (Queue #2) -->
   <div id="agentIdentityModal" class="modal-backdrop">
     <div class="modal">
@@ -1797,14 +1691,13 @@
             <label for="agentIdentityDefaultViewSelect">Startup Default View</label>
             <select id="agentIdentityDefaultViewSelect">
               <option value="daily-tracker">Daily Request Tracker (Default)</option>
-              <option value="master-rollup">Supervisor Multi-Workbook Master Rollup</option>
-              <option value="view-only-inspector">Supervisor View-Only Mirror Inspector</option>
+              <option value="view-only-inspector">View-Only Mirror Inspector</option>
               <option value="first-scratch">First Workbook Scratch Sheet</option>
             </select>
           </div>
         </div>
         <div class="agent-role-note">
-          <strong>Routing Only (No Permission Locks):</strong> Setting a role like <strong>Supervisor</strong> automatically suggests the Master Rollup startup view while keeping full access to all tracker features.
+          <strong>Routing Only (No Permission Locks):</strong> Your Role is a non-restrictive label saved alongside your Agent UUIDv4 (cross-team rollups and shared queue coordination are handled in <strong>LedgerUI</strong>).
         </div>
         <div class="modal-actions">
           <button type="button" id="btnCloseAgentIdentity">Cancel</button>
@@ -2386,17 +2279,17 @@
     <div class="status-bar-right">
       <span id="statusTimestamp" class="status-meta-item">Waiting for workbook...</span>
       <span class="status-divider">•</span>
-      <span class="status-meta-item" data-app-version title="TrackerUI Application Version">v1.21.0</span>
+      <span class="status-meta-item" data-app-version title="TrackerUI Application Version">v1.22.0</span>
     </div>
   </footer>
 
-  <script src="js/mockMasterAccounts.js?v=1.21.0"></script>
-  <script src="js/core-ui.js?v=1.21.0"></script>
-  <script src="js/workbook-io.js?v=1.21.0"></script>
-  <script src="js/tracker-table.js?v=1.21.0"></script>
-  <script src="js/request-editors.js?v=1.21.0"></script>
-  <script src="js/spreadsheet-engine.js?v=1.21.0"></script>
-  <script src="js/scratch-sheets.js?v=1.21.0"></script>
-  <script src="js/rollover.js?v=1.21.0"></script>
+  <script src="js/mockMasterAccounts.js?v=1.22.0"></script>
+  <script src="js/core-ui.js?v=1.22.0"></script>
+  <script src="js/workbook-io.js?v=1.22.0"></script>
+  <script src="js/tracker-table.js?v=1.22.0"></script>
+  <script src="js/request-editors.js?v=1.22.0"></script>
+  <script src="js/spreadsheet-engine.js?v=1.22.0"></script>
+  <script src="js/scratch-sheets.js?v=1.22.0"></script>
+  <script src="js/rollover.js?v=1.22.0"></script>
 </body>
 </html>

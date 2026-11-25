@@ -453,6 +453,9 @@ async function attemptReconnectFolders({ requestPermissionIfNeeded = true, silen
     updateTemplatesDirUI();
 
     await scanDirectoryAndLoadWorkbooks(lastSavedWorkbookName);
+    if (typeof ensureAgentNameConfiguredOnConnect === 'function') {
+      await ensureAgentNameConfiguredOnConnect();
+    }
     if (typeof refreshSharedQueueBadgeCount === 'function') {
       refreshSharedQueueBadgeCount().catch(() => {});
     }
@@ -535,7 +538,7 @@ async function initCachedDirectoryHandles() {
           evt.target.closest('#btnLinkFile') ||
           evt.target.closest('#menuSelectAgentFolder') ||
           evt.target.closest('#btnResetAgentDir') ||
-          evt.target.closest('#headerThemeGroup') ||
+          evt.target.closest('#setupMenuWrap') ||
           evt.target.closest('#menuThemeGroup') ||
           evt.target.closest('.menu-fontsize-control') ||
           evt.target.closest('#trackerProfilesBar') ||
@@ -586,6 +589,9 @@ async function promptSelectAgentFolder() {
     }
     updateAgentDirUI();
     await scanDirectoryAndLoadWorkbooks(lastSavedWorkbookName);
+    if (typeof ensureAgentNameConfiguredOnConnect === 'function') {
+      await ensureAgentNameConfiguredOnConnect();
+    }
     if (typeof refreshSharedQueueBadgeCount === 'function') {
       refreshSharedQueueBadgeCount().catch(() => {});
     }
@@ -6385,908 +6391,9 @@ if (schemaMapperForm) {
 }
 
 // ============================================================================
-// 11. BACKGROUND WEB WORKER PARSER & SUPERVISOR MULTI-WORKBOOK MASTER ROLLUP
+// 11. BACKGROUND PARSER & MASTER ROLLUP DEPRECATED IN v1.22.0 (MOVED TO LEDGERUI)
 // ============================================================================
-let rollupWorkerInstance = null;
-let rollupWorkerFailed = false;
-let rollupWorkerReqSeq = 0;
-const rollupWorkerPendingMap = new Map();
-
-function discoverExcelJsScriptUrl() {
-  if (typeof document !== 'undefined' && document.scripts) {
-    for (const s of Array.from(document.scripts)) {
-      if (s.src && /exceljs/i.test(s.src)) {
-        return s.src;
-      }
-    }
-  }
-  return 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
-}
-
-function getOrCreateRollupWorker() {
-  if (rollupWorkerFailed || typeof Worker === 'undefined' || typeof Blob === 'undefined') {
-    return null;
-  }
-  if (rollupWorkerInstance) return rollupWorkerInstance;
-
-  const excelJsUrl = discoverExcelJsScriptUrl();
-  const workerSource = `
-    let excelReady = false;
-    try {
-      importScripts(${JSON.stringify(excelJsUrl)});
-      excelReady = Boolean(self.ExcelJS);
-    } catch (err) {
-      excelReady = false;
-    }
-
-    const DATE_RE = /^\\d{1,2}-\\d{1,2}-\\d{2,4}$/;
-    function parseDateMs(name) {
-      const p = String(name || '').trim().split('-').map(Number);
-      if (p.length !== 3) return 0;
-      let [m, d, y] = p;
-      if (y < 100) y += 2000;
-      return new Date(y, m - 1, d).getTime();
-    }
-    function cellStr(row, c) {
-      const v = row.getCell(c).value;
-      if (v === null || v === undefined) return '';
-      if (typeof v === 'object') {
-        if (v instanceof Date) return v.toISOString().split('T')[0];
-        if (Array.isArray(v.richText)) return v.richText.map(t => t.text || '').join('').trim();
-        if (v.text !== undefined && v.text !== null && typeof v.text !== 'object') return String(v.text).trim();
-        if (v.result !== undefined && v.result !== null && typeof v.result !== 'object') return String(v.result).trim();
-        return '';
-      }
-      return String(v).trim();
-    }
-
-    self.onmessage = async (evt) => {
-      const { id, fileName, buffer } = evt.data || {};
-      if (!excelReady || !self.ExcelJS) {
-        self.postMessage({ id, ok: false, error: 'ExcelJS unavailable in Worker' });
-        return;
-      }
-      try {
-        const wb = new self.ExcelJS.Workbook();
-        await wb.xlsx.load(buffer);
-        const categoryPairs = [];
-        const dailySheets = [];
-        let templateWs = null;
-
-        wb.eachSheet((ws) => {
-          const raw = ws.name.trim();
-          const low = raw.toLowerCase();
-          if (DATE_RE.test(raw)) {
-            dailySheets.push({ ws, name: raw, ms: parseDateMs(raw) });
-          } else if (low === 'template') {
-            templateWs = ws;
-          } else if (low === 'validation lists' || low === 'validation list') {
-            const r1 = ws.getRow(1);
-            let catCol = null;
-            for (let c = 2; c <= 16; c++) {
-              const h = cellStr(r1, c);
-              if (c !== 5 && /\\b(category|parent|group|bucket|pipeline|department|domain)\\b/i.test(h)) {
-                catCol = c;
-                break;
-              }
-            }
-            if (catCol) {
-              ws.eachRow({ includeEmpty: false }, (r, rn) => {
-                if (rn === 1) return;
-                const act = cellStr(r, 1);
-                const cat = cellStr(r, catCol);
-                if (act && cat) categoryPairs.push([act.toLowerCase(), cat]);
-              });
-            }
-          }
-        });
-
-        dailySheets.sort((a, b) => a.ms - b.ms);
-        const headerWs = dailySheets.length > 0 ? dailySheets[dailySheets.length - 1].ws : templateWs;
-        let isStandard = true;
-        let pCol = 1, tCol = 2, secCol = 3, actCol = 6, nCol = 9, stCol = 10, trkCol = 11;
-        let maxScanCol = 11;
-
-        if (headerWs) {
-          const r1 = headerWs.getRow(1);
-          const h1 = cellStr(r1, 1).toLowerCase();
-          const h3 = cellStr(r1, 3).toLowerCase();
-          const h4 = cellStr(r1, 4).toLowerCase();
-          const h6 = cellStr(r1, 6).toLowerCase();
-          let stdHits = 0;
-          if (h1.includes('subject')) stdHits++;
-          if (h3.includes('broker') || h3.includes('account')) stdHits++;
-          if (h4.includes('master')) stdHits++;
-          if (h6.includes('action')) stdHits++;
-          isStandard = stdHits >= 3;
-
-          if (isStandard) {
-            const h9 = cellStr(r1, 9).toLowerCase();
-            const h10 = cellStr(r1, 10).toLowerCase();
-            const h11 = cellStr(r1, 11).toLowerCase();
-            if (h9.includes('status') || h10.includes('action taken') || h11.includes('sent email')) {
-              stCol = 9; nCol = 10; trkCol = 12; maxScanCol = 12;
-            }
-          } else {
-            const cols = [];
-            let foundTrk = null;
-            for (let c = 1; c <= 40; c++) {
-              const h = cellStr(r1, c);
-              if (!h) continue;
-              if (/^(tracking\\s*id|tracking_id|uuid|guid)$/i.test(h)) {
-                foundTrk = c;
-                continue;
-              }
-              cols.push({ c, h });
-            }
-            if (cols.length > 0) {
-              const used = new Set();
-              const pick = (reList) => {
-                const list = Array.isArray(reList) ? reList : [reList];
-                for (const re of list) {
-                  const f = cols.find(x => !used.has(x.c) && re.test(x.h));
-                  if (f) { used.add(f.c); return f.c; }
-                }
-                return null;
-              };
-              stCol = pick([/^(request\\s*status|status|title\\s*status|current\\s*status|stage|disposition)$/i, /\\b(status|stage|disposition)\\b/i, /^(state)$/i]);
-              nCol = pick([/^(action\\s*notes?|notes?|comments?|remarks?|action\\s*taken)$/i, /\\b(notes?|comments?|remarks?|action\\s*taken|updates?)\\b/i]);
-              tCol = pick([/^(ticket\\s*(#|num|number|id)?|case\\s*(#|num|number|id)?|incident\\s*(#|id)?|ref\\s*(#|id)?)$/i, /\\b(ticket|case|incident|reference)\\b/i]);
-              actCol = pick([/^(requested\\s*action|action|request\\s*type|action\\s*type|category|reason|issue|subtype)$/i, /\\b(action|category|reason|issue|subtype|type)\\b/i]);
-              pCol = pick([/^(email\\s*subject|subject|request\\s*subject|summary|issue\\s*summary)$/i, /\\b(subject|summary)\\b/i, /^(vin|lot\\s*(#|num|number|numbers)?|lot|title\\s*(#|num|number)?|item|request)$/i, /\\b(vin|lot|request|item|title)\\b/i]) || cols[0].c;
-              used.add(pCol);
-              secCol = pick([/^(broker\\s*name|broker|account\\s*name|account|buyer|dealer|customer)$/i, /\\b(broker|account|dealer|customer|buyer|owner|assigned|dept)\\b/i]) || (cols.find(x => !used.has(x.c))?.c || null);
-              maxScanCol = Math.max(...cols.map(x => x.c));
-              trkCol = foundTrk || (maxScanCol + 1);
-            }
-          }
-        }
-
-        const WORKER_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-        const rows = [];
-        for (const { ws, name, ms } of dailySheets) {
-          ws.eachRow({ includeEmpty: false }, (r, rn) => {
-            if (rn === 1) return;
-            let hasAny = false;
-            for (let c = 1; c <= maxScanCol; c++) {
-              if (c !== trkCol) {
-                const cv = cellStr(r, c);
-                if (cv !== '' && !WORKER_UUID_RE.test(cv)) { hasAny = true; break; }
-              }
-            }
-            if (!hasAny) return;
-
-            let key = (trkCol ? cellStr(r, trkCol).toLowerCase() : '') || '';
-            const cleanField = (val) => {
-              if (!val) return '';
-              if (WORKER_UUID_RE.test(val)) {
-                if (!key) key = val.toLowerCase();
-                return '';
-              }
-              return val;
-            };
-
-            const subj = cleanField(pCol ? cellStr(r, pCol) : '');
-            const tkt = cleanField(tCol ? cellStr(r, tCol) : '').toUpperCase();
-            let acct = '';
-            if (isStandard) {
-              const brk = cleanField(cellStr(r, 3));
-              const mst = cleanField(cellStr(r, 4)).toUpperCase();
-              acct = brk && mst ? (brk + ' (' + mst + ')') : (brk || mst);
-            } else if (secCol) {
-              acct = cleanField(cellStr(r, secCol));
-            }
-            const act = cleanField(actCol ? cellStr(r, actCol) : '');
-            const nts = cleanField(nCol ? cellStr(r, nCol) : '');
-            const st = cleanField(stCol ? cellStr(r, stCol) : '') || 'Pending';
-
-            rows.push({
-              workbookName: fileName,
-              sheetName: name,
-              sheetMs: ms,
-              rowNumber: rn,
-              subject: subj || '(Untitled)',
-              ticket: tkt,
-              account: acct,
-              action: act || (isStandard ? '' : 'Custom Dept Entry'),
-              notes: nts,
-              status: st,
-              key,
-              isStandard
-            });
-          });
-        }
-
-        self.postMessage({ id, ok: true, rows, categoryPairs });
-      } catch (e) {
-        self.postMessage({ id, ok: false, error: e && e.message ? e.message : String(e) });
-      }
-    };
-  `;
-
-  try {
-    const blob = new Blob([workerSource], { type: 'application/javascript' });
-    const url = URL.createObjectURL(blob);
-    const worker = new Worker(url);
-    worker.onmessage = (evt) => {
-      const data = evt.data || {};
-      const pending = rollupWorkerPendingMap.get(data.id);
-      if (!pending) return;
-      rollupWorkerPendingMap.delete(data.id);
-      if (data.ok) {
-        pending.resolve({ rows: data.rows || [], categoryPairs: data.categoryPairs || [], usedWorker: true });
-      } else {
-        pending.reject(new Error(data.error || 'Worker parse error'));
-      }
-    };
-    worker.onerror = (err) => {
-      rollupWorkerFailed = true;
-      rollupWorkerPendingMap.forEach(p => p.reject(err));
-      rollupWorkerPendingMap.clear();
-      try { worker.terminate(); } catch (_) { /* ignore */ }
-      rollupWorkerInstance = null;
-    };
-    rollupWorkerInstance = worker;
-    return worker;
-  } catch (err) {
-    rollupWorkerFailed = true;
-    return null;
-  }
-}
-
-async function parseWorkbookBufferMainThreadFallback(sanitizedBuffer, fileName) {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(sanitizedBuffer);
-  const categoryPairs = [];
-  const dailySheets = [];
-  let templateWs = null;
-
-  wb.eachSheet((ws) => {
-    const raw = ws.name.trim();
-    const low = raw.toLowerCase();
-    if (DATE_TAB_REGEX.test(raw)) {
-      dailySheets.push({ ws, name: raw, ms: parseDateTab(raw) });
-    } else if (low === 'template') {
-      templateWs = ws;
-    } else if (low === 'validation lists' || low === 'validation list') {
-      const r1 = ws.getRow(1);
-      let catCol = null;
-      for (let c = 2; c <= 16; c++) {
-        const h = cellText(r1, c);
-        if (c !== 5 && /\b(category|parent|group|bucket|pipeline|department|domain)\b/i.test(h)) {
-          catCol = c;
-          break;
-        }
-      }
-      if (catCol) {
-        ws.eachRow({ includeEmpty: false }, (r, rn) => {
-          if (rn === 1) return;
-          const act = cellText(r, 1);
-          const cat = cellText(r, catCol);
-          if (act && cat) categoryPairs.push([act.toLowerCase(), cat]);
-        });
-      }
-    }
-  });
-
-  dailySheets.sort((a, b) => a.ms - b.ms);
-  const headerWs = dailySheets.length > 0 ? dailySheets[dailySheets.length - 1].ws : templateWs;
-  const isStandard = headerWs ? isBrokerStandardHeaderRow(headerWs) : true;
-
-  let pCol = 1, tCol = 2, secCol = 3, actCol = 6, nCol = 9, stCol = 10, trkCol = 11, maxScanCol = 11;
-  if (headerWs && isStandard) {
-    const stdMap = getStandardWorksheetColumnMapOnly(headerWs);
-    stCol = stdMap.statusCol;
-    nCol = stdMap.notesCol;
-    trkCol = stdMap.trackingCol;
-    maxScanCol = trkCol;
-  } else if (headerWs) {
-    const det = extractDetectedRow1HeadersFromSheet(headerWs);
-    if (det.columns.length > 0) {
-      const used = new Set();
-      const pick = (reList) => {
-        const list = Array.isArray(reList) ? reList : [reList];
-        for (const re of list) {
-          const f = det.columns.find(x => !used.has(x.colIndex) && re.test(x.header));
-          if (f) { used.add(f.colIndex); return f.colIndex; }
-        }
-        return null;
-      };
-      stCol = pick([/^(request\s*status|status|title\s*status|current\s*status|stage|disposition)$/i, /\b(status|stage|disposition)\b/i, /^(state)$/i]);
-      nCol = pick([/^(action\s*notes?|notes?|comments?|remarks?|action\s*taken)$/i, /\b(notes?|comments?|remarks?|action\s*taken|updates?)\b/i]);
-      tCol = pick([/^(ticket\s*(#|num|number|id)?|case\s*(#|num|number|id)?|incident\s*(#|id)?|ref\s*(#|id)?)$/i, /\b(ticket|case|incident|reference)\b/i]);
-      actCol = pick([/^(requested\s*action|action|request\s*type|action\s*type|category|reason|issue|subtype)$/i, /\b(action|category|reason|issue|subtype|type)\b/i]);
-      pCol = pick([/^(email\s*subject|subject|request\s*subject|summary|issue\s*summary)$/i, /\b(subject|summary)\b/i, /^(vin|lot\s*(#|num|number|numbers)?|lot|title\s*(#|num|number)?|item|request)$/i, /\b(vin|lot|request|item|title)\b/i]) || det.columns[0].colIndex;
-      used.add(pCol);
-      secCol = pick([/^(broker\s*name|broker|account\s*name|account|buyer|dealer|customer)$/i, /\b(broker|account|dealer|customer|buyer|owner|assigned|dept)\b/i]) || (det.columns.find(x => !used.has(x.colIndex))?.colIndex || null);
-      maxScanCol = det.maxCol;
-      trkCol = det.existingTrackingCol || (det.maxCol + 1);
-    }
-  }
-
-  const rows = [];
-  for (const { ws, name, ms } of dailySheets) {
-    ws.eachRow({ includeEmpty: false }, (r, rn) => {
-      if (rn === 1) return;
-      let hasAny = false;
-      for (let c = 1; c <= maxScanCol; c++) {
-        if (c !== trkCol) {
-          const cv = cellText(r, c);
-          if (cv !== '' && !UUID_REGEX.test(cv)) { hasAny = true; break; }
-        }
-      }
-      if (!hasAny) return;
-      let key = trkCol ? cellText(r, trkCol).toLowerCase() : '';
-      const cleanField = (val) => {
-        if (!val) return '';
-        if (UUID_REGEX.test(val)) {
-          if (!key) key = val.toLowerCase();
-          return '';
-        }
-        return val;
-      };
-      const subj = cleanField(pCol ? cellText(r, pCol) : '');
-      const tkt = cleanField(tCol ? cellText(r, tCol) : '').toUpperCase();
-      let acct = '';
-      if (isStandard) {
-        const brk = cleanField(cellText(r, 3));
-        const mst = cleanField(cellText(r, 4)).toUpperCase();
-        acct = brk && mst ? `${brk} (${mst})` : (brk || mst);
-      } else if (secCol) {
-        acct = cleanField(cellText(r, secCol));
-      }
-      const act = cleanField(actCol ? cellText(r, actCol) : '');
-      const nts = cleanField(nCol ? cellText(r, nCol) : '');
-      const st = cleanField(stCol ? cellText(r, stCol) : '') || 'Pending';
-      rows.push({
-        workbookName: fileName,
-        sheetName: name,
-        sheetMs: ms,
-        rowNumber: rn,
-        subject: subj || '(Untitled)',
-        ticket: tkt,
-        account: acct,
-        action: act || (isStandard ? '' : 'Custom Dept Entry'),
-        notes: nts,
-        status: st,
-        key,
-        isStandard
-      });
-    });
-  }
-
-  return { rows, categoryPairs, usedWorker: false };
-}
-
-async function parseWorkbookBufferInBackground(rawBuffer, fileName) {
-  const sanitized = sanitizeXlsxBufferForExcelJS(rawBuffer);
-  const worker = getOrCreateRollupWorker();
-  if (worker) {
-    try {
-      const reqId = ++rollupWorkerReqSeq;
-      const workerCopy = sanitized.slice(0);
-      return await new Promise((resolve, reject) => {
-        rollupWorkerPendingMap.set(reqId, { resolve, reject });
-        worker.postMessage({ id: reqId, fileName, buffer: workerCopy }, [workerCopy]);
-      });
-    } catch (workerErr) {
-      rollupWorkerFailed = true;
-      console.warn('Web Worker parse fallback to main thread:', workerErr);
-    }
-  }
-  return await parseWorkbookBufferMainThreadFallback(sanitized, fileName);
-}
-
-// --- Supervisor Master Rollup State & Controller ---
-let rollupCustomDirHandle = null;
-let masterRollupState = {
-  folderName: '',
-  filesScanned: [],
-  rawRows: [],
-  dedupedRows: [],
-  localCategoryMap: new Map(),
-  usedWorker: false
-};
-
-function consolidateRollupRowsPerWorkbook(rawRows) {
-  const groups = [];
-  rawRows.forEach(row => {
-    let matched = null;
-    if (row.key) {
-      matched = groups.find(g => g.workbookName === row.workbookName && g.key && g.key === row.key);
-    }
-    if (!matched && row.ticket) {
-      const tokens = splitNormalizedTicketTokens(row.ticket);
-      if (tokens.length > 0) {
-        matched = groups.find(g =>
-          g.workbookName === row.workbookName &&
-          g.ticketTokens.some(t => tokens.includes(t))
-        );
-      }
-    }
-    if (!matched) {
-      const normSubj = row.subject.trim().toLowerCase();
-      if (normSubj && normSubj !== '(untitled)') {
-        matched = groups.find(g =>
-          g.workbookName === row.workbookName &&
-          !g.key &&
-          !row.key &&
-          g.normSubj === normSubj &&
-          g.account.toLowerCase() === row.account.toLowerCase()
-        );
-      }
-    }
-
-    if (matched) {
-      const ticketMerge = mergeCommaDelimitedTickets(matched.latest.ticket, row.ticket);
-      matched.ticketTokens = ticketMerge.allTokens;
-      if (row.sheetMs >= matched.latest.sheetMs) {
-        matched.latest = {
-          ...row,
-          ticket: ticketMerge.merged,
-          action: row.action || matched.latest.action,
-          account: row.account || matched.latest.account,
-          notes: row.notes || matched.latest.notes
-        };
-      } else {
-        matched.latest.ticket = ticketMerge.merged;
-      }
-      if (row.key && !matched.key) matched.key = row.key;
-      matched.occurrences++;
-    } else {
-      const tTokens = splitNormalizedTicketTokens(row.ticket);
-      groups.push({
-        workbookName: row.workbookName,
-        key: row.key || '',
-        normSubj: row.subject.trim().toLowerCase(),
-        account: row.account || '',
-        ticketTokens: tTokens,
-        occurrences: 1,
-        latest: { ...row, ticket: tTokens.join(', ') || row.ticket }
-      });
-    }
-  });
-
-  return groups.map(g => ({
-    ...g.latest,
-    occurrences: g.occurrences
-  }));
-}
-
-function resolveRollupRowParentCategory(row) {
-  const clean = String(row.action || '').replace(/\s+/g, ' ').trim();
-  if (clean) {
-    const low = clean.toLowerCase();
-    if (masterRollupState.localCategoryMap.has(low)) {
-      return masterRollupState.localCategoryMap.get(low);
-    }
-  }
-  return resolveActionParentCategory(clean);
-}
-
-async function scanAndAggregateRollupFolder() {
-  const targetDir = rollupCustomDirHandle || supervisorDirHandle || parentDirHandle;
-  if (!targetDir) {
-    if (masterRollupSubtitle) {
-      masterRollupSubtitle.textContent = 'No folder connected yet — click "Select Folder..." to choose a Supervisor or Team folder.';
-    }
-    if (masterRollupSummaryGrid) masterRollupSummaryGrid.innerHTML = '';
-    if (masterRollupCategoryBar) masterRollupCategoryBar.innerHTML = '';
-    if (masterRollupBody) {
-      masterRollupBody.innerHTML = '<tr><td colspan="9" class="empty-table-cell">Click <strong>Select Folder...</strong> in the top-right to scan team tracker workbooks.</td></tr>';
-    }
-    if (btnExportMasterRollupXlsx) btnExportMasterRollupXlsx.disabled = true;
-    return;
-  }
-
-  const mode = masterRollupSourceMode ? masterRollupSourceMode.value : 'auto';
-  if (masterRollupSubtitle) {
-    masterRollupSubtitle.textContent = `Scanning "${targetDir.name}"...`;
-  }
-  if (masterRollupBody) {
-    masterRollupBody.innerHTML = '<tr><td colspan="9" class="empty-table-cell">⏳ Parsing workbooks in background...</td></tr>';
-  }
-
-  try {
-    const candidates = [];
-    for await (const entry of targetDir.values()) {
-      if (entry.kind !== 'file') continue;
-      const name = entry.name;
-      const lower = name.toLowerCase();
-      if (!lower.endsWith('.xlsx')) continue;
-      if (name.startsWith('~$')) continue;
-      if (/__backup__/i.test(name)) continue;
-      if (/^master_tracker_rollup_/i.test(name)) continue;
-      const isMirror = lower.endsWith('(view only).xlsx');
-      const baseKey = lower.replace(/\s*\(view only\)\.xlsx$/i, '.xlsx');
-      candidates.push({ name, handle: entry, isMirror, baseKey });
-    }
-
-    let selectedEntries = [];
-    if (mode === 'mirrors') {
-      selectedEntries = candidates.filter(c => c.isMirror);
-    } else if (mode === 'working') {
-      selectedEntries = candidates.filter(c => !c.isMirror);
-    } else {
-      // Auto: prefer (VIEW ONLY).xlsx mirror per base workbook when present, else working file
-      const byBase = new Map();
-      candidates.forEach(c => {
-        const existing = byBase.get(c.baseKey);
-        if (!existing || (c.isMirror && !existing.isMirror)) {
-          byBase.set(c.baseKey, c);
-        }
-      });
-      selectedEntries = Array.from(byBase.values());
-    }
-
-    selectedEntries.sort((a, b) => a.name.localeCompare(b.name));
-
-    const allParsedRows = [];
-    const localCatMap = new Map();
-    const canonicalCategoryLabelMap = new Map();
-    const canonicalizeCategoryLabel = (rawCat) => {
-      const cleanCat = String(rawCat || '').replace(/\s+/g, ' ').trim();
-      if (!cleanCat) return 'Uncategorized / General';
-      const lowCat = cleanCat.toLowerCase();
-      if (canonicalCategoryLabelMap.has(lowCat)) {
-        return canonicalCategoryLabelMap.get(lowCat);
-      }
-      canonicalCategoryLabelMap.set(lowCat, cleanCat);
-      return cleanCat;
-    };
-    let anyWorkerUsed = false;
-
-    for (const item of selectedEntries) {
-      try {
-        const file = await item.handle.getFile();
-        const buf = await file.arrayBuffer();
-        const displayWbName = item.name.replace(/\s*\(VIEW ONLY\)\.xlsx$/i, '.xlsx');
-        const res = await parseWorkbookBufferInBackground(buf, displayWbName);
-        if (res.usedWorker) anyWorkerUsed = true;
-        (res.categoryPairs || []).forEach(([actLow, cat]) => {
-          const normAct = String(actLow || '').replace(/\s+/g, ' ').trim().toLowerCase();
-          if (normAct && cat) {
-            localCatMap.set(normAct, canonicalizeCategoryLabel(cat));
-          }
-        });
-        (res.rows || []).forEach(r => allParsedRows.push(r));
-      } catch (fileErr) {
-        console.warn(`Skipped unreadable workbook "${item.name}" in Master Rollup:`, fileErr);
-      }
-    }
-
-    masterRollupState = {
-      folderName: targetDir.name,
-      filesScanned: selectedEntries.map(e => e.name.replace(/\s*\(VIEW ONLY\)\.xlsx$/i, '.xlsx')),
-      rawRows: allParsedRows.map(r => ({ ...r, parentCategory: '' })),
-      dedupedRows: [],
-      localCategoryMap: localCatMap,
-      usedWorker: anyWorkerUsed
-    };
-
-    masterRollupState.rawRows.forEach(r => {
-      r.parentCategory = canonicalizeCategoryLabel(resolveRollupRowParentCategory(r));
-    });
-    masterRollupState.dedupedRows = consolidateRollupRowsPerWorkbook(masterRollupState.rawRows).map(r => ({
-      ...r,
-      parentCategory: canonicalizeCategoryLabel(resolveRollupRowParentCategory(r))
-    }));
-
-    if (masterRollupWorkerBadge) {
-      masterRollupWorkerBadge.textContent = anyWorkerUsed ? '⚡ Web Worker Parser' : 'Local Async Parser';
-    }
-    if (masterRollupSubtitle) {
-      masterRollupSubtitle.textContent = `Folder: ${targetDir.name} • Scanned ${selectedEntries.length} workbook(s)`;
-    }
-
-    populateMasterRollupFilterDropdowns();
-    renderMasterRollupUI();
-  } catch (err) {
-    console.error('Master Rollup scan error:', err);
-    if (masterRollupBody) {
-      masterRollupBody.innerHTML = `<tr><td colspan="9" class="empty-table-cell">Could not scan folder: ${escapeHtml(err.message)}</td></tr>`;
-    }
-  }
-}
-
-function populateMasterRollupFilterDropdowns() {
-  const uniqueWbs = Array.from(new Set(masterRollupState.filesScanned)).sort((a, b) => a.localeCompare(b));
-  if (masterRollupWorkbookFilter) {
-    const prev = masterRollupWorkbookFilter.value;
-    masterRollupWorkbookFilter.innerHTML = '<option value="__ALL__">All Workbooks</option>' +
-      uniqueWbs.map(w => `<option value="${escapeHtml(w)}">${escapeHtml(w)}</option>`).join('');
-    if (uniqueWbs.includes(prev)) masterRollupWorkbookFilter.value = prev;
-  }
-
-  const baseList = (masterRollupDedupCheck && masterRollupDedupCheck.checked)
-    ? masterRollupState.dedupedRows
-    : masterRollupState.rawRows;
-  const uniqueCats = Array.from(new Set(baseList.map(r => r.parentCategory))).sort((a, b) => a.localeCompare(b));
-  if (masterRollupCategoryFilter) {
-    const prevCat = masterRollupCategoryFilter.value;
-    masterRollupCategoryFilter.innerHTML = '<option value="__ALL__">All Parent Categories</option>' +
-      uniqueCats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-    if (uniqueCats.includes(prevCat)) masterRollupCategoryFilter.value = prevCat;
-  }
-}
-
-function getFilteredMasterRollupRows() {
-  const sourceRows = (masterRollupDedupCheck && masterRollupDedupCheck.checked)
-    ? masterRollupState.dedupedRows
-    : masterRollupState.rawRows;
-
-  const wbFilter = masterRollupWorkbookFilter ? masterRollupWorkbookFilter.value : '__ALL__';
-  const catFilter = masterRollupCategoryFilter ? masterRollupCategoryFilter.value : '__ALL__';
-  const stFilter = masterRollupStatusFilter ? masterRollupStatusFilter.value : '__ALL__';
-  const q = (masterRollupSearchInput ? masterRollupSearchInput.value : '').trim().toLowerCase();
-
-  return sourceRows
-    .filter(r => {
-      if (wbFilter !== '__ALL__' && r.workbookName !== wbFilter) return false;
-      if (catFilter !== '__ALL__' && r.parentCategory !== catFilter) return false;
-      if (stFilter === '__OPEN__' && isCompletedStatus(r.status)) return false;
-      if (stFilter === '__COMPLETE__' && !isCompletedStatus(r.status)) return false;
-      if (q) {
-        const hay = `${r.workbookName} ${r.sheetName} ${r.subject} ${r.ticket} ${r.account} ${r.action} ${r.parentCategory} ${r.notes} ${r.status}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    })
-    .sort((a, b) => b.sheetMs - a.sheetMs || a.workbookName.localeCompare(b.workbookName));
-}
-
-function renderMasterRollupUI() {
-  const baseRows = (masterRollupDedupCheck && masterRollupDedupCheck.checked)
-    ? masterRollupState.dedupedRows
-    : masterRollupState.rawRows;
-  const filtered = getFilteredMasterRollupRows();
-
-  const totalCount = baseRows.length;
-  const completedCount = baseRows.filter(r => isCompletedStatus(r.status)).length;
-  const openCount = totalCount - completedCount;
-  const escalatedCount = baseRows.filter(r => /escalat|overdue|waiting/i.test(r.status || '')).length;
-  const pct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-
-  if (masterRollupSummaryGrid) {
-    masterRollupSummaryGrid.innerHTML = `
-      <div class="rollup-kpi-card">
-        <span class="rollup-kpi-label">Workbooks Scanned</span>
-        <span class="rollup-kpi-value">${masterRollupState.filesScanned.length}</span>
-      </div>
-      <div class="rollup-kpi-card">
-        <span class="rollup-kpi-label">${masterRollupDedupCheck?.checked ? 'Unique Requests' : 'Total Daily Rows'}</span>
-        <span class="rollup-kpi-value">${totalCount}</span>
-      </div>
-      <div class="rollup-kpi-card">
-        <span class="rollup-kpi-label">Open / Unfinished</span>
-        <span class="rollup-kpi-value kpi-warn">${openCount}</span>
-      </div>
-      <div class="rollup-kpi-card">
-        <span class="rollup-kpi-label">Escalated / Waiting</span>
-        <span class="rollup-kpi-value">${escalatedCount}</span>
-      </div>
-      <div class="rollup-kpi-card">
-        <span class="rollup-kpi-label">Completed (${pct}%)</span>
-        <span class="rollup-kpi-value kpi-good">${completedCount}</span>
-      </div>
-    `;
-  }
-
-  // Category Breakdown Pills
-  if (masterRollupCategoryBar) {
-    const countsByCat = new Map();
-    baseRows.forEach(r => {
-      countsByCat.set(r.parentCategory, (countsByCat.get(r.parentCategory) || 0) + 1);
-    });
-    const activeCat = masterRollupCategoryFilter ? masterRollupCategoryFilter.value : '__ALL__';
-    const sortedCats = Array.from(countsByCat.entries()).sort((a, b) => b[1] - a[1]);
-    masterRollupCategoryBar.innerHTML = sortedCats.length === 0
-      ? ''
-      : [
-          `<button type="button" class="rollup-cat-pill ${activeCat === '__ALL__' ? 'active' : ''}" data-cat="__ALL__">All Categories <strong>(${totalCount})</strong></button>`,
-          ...sortedCats.map(([cat, cnt]) => `
-            <button type="button" class="rollup-cat-pill ${activeCat === cat ? 'active' : ''}" data-cat="${escapeHtml(cat)}">
-              ${escapeHtml(cat)} <strong>(${cnt})</strong>
-            </button>
-          `)
-        ].join('');
-  }
-
-  if (masterRollupStatsText) {
-    masterRollupStatsText.textContent = `${filtered.length} of ${totalCount} shown`;
-  }
-  if (btnExportMasterRollupXlsx) {
-    btnExportMasterRollupXlsx.disabled = filtered.length === 0;
-  }
-
-  if (!masterRollupBody) return;
-  if (filtered.length === 0) {
-    masterRollupBody.innerHTML = '<tr><td colspan="9" class="empty-table-cell">No aggregated requests match the current filter.</td></tr>';
-    return;
-  }
-
-  const maxRender = 500;
-  const slice = filtered.slice(0, maxRender);
-  masterRollupBody.innerHTML = slice.map(r => {
-    const statusBadgeClass = isCompletedStatus(r.status)
-      ? 'badge-complete'
-      : (/escalat|overdue/i.test(r.status) ? 'badge-escalated' : (/progress|waiting/i.test(r.status) ? 'badge-progress' : 'badge-pending'));
-    const occNote = r.occurrences && r.occurrences > 1 ? ` <span class="control-label" title="Rolled across ${r.occurrences} daily tabs">(${r.occurrences}d)</span>` : '';
-    return `
-      <tr>
-        <td><strong>${escapeHtml(r.workbookName.replace(/\.xlsx$/i, ''))}</strong></td>
-        <td><span class="key-chip" style="cursor:default;">${escapeHtml(r.sheetName)}</span>${occNote}</td>
-        <td>${escapeHtml(r.subject)}</td>
-        <td>${r.ticket ? `<code>${escapeHtml(r.ticket)}</code>` : '—'}</td>
-        <td>${escapeHtml(r.account || '—')}</td>
-        <td>${escapeHtml(r.action || '—')}</td>
-        <td><span class="badge badge-progress">${escapeHtml(r.parentCategory)}</span></td>
-        <td class="notes-cell" title="${escapeHtml(r.notes)}">${escapeHtml(r.notes ? r.notes.slice(0, 140) : '—')}</td>
-        <td><span class="badge ${statusBadgeClass}">${escapeHtml(r.status)}</span></td>
-      </tr>
-    `;
-  }).join('');
-}
-
-async function exportMasterRollupToXlsx() {
-  const rows = getFilteredMasterRollupRows();
-  if (rows.length === 0) return;
-
-  try {
-    const outWb = new ExcelJS.Workbook();
-    const ws = outWb.addWorksheet('Master Rollup');
-    const headers = [
-      'Workbook',
-      'Latest Daily Tab',
-      'Days Tracked',
-      'Subject / Primary',
-      'Ticket Number',
-      'Account / Subtitle',
-      'Requested Action / Subtype',
-      'Parent Category',
-      'Action Notes',
-      'Status',
-      'Tracking ID'
-    ];
-    const widths = [26, 16, 14, 34, 20, 24, 24, 24, 42, 16, 38];
-    const r1 = ws.getRow(1);
-    r1.height = 22;
-    headers.forEach((h, i) => {
-      ws.getColumn(i + 1).width = widths[i];
-      const cell = r1.getCell(i + 1);
-      cell.value = h;
-      cell.font = { bold: true, color: { argb: 'FFF8FAFC' }, size: 11 };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
-    });
-    r1.commit();
-
-    rows.forEach((r, idx) => {
-      const row = ws.getRow(idx + 2);
-      row.getCell(1).value = r.workbookName;
-      row.getCell(2).value = r.sheetName;
-      row.getCell(3).value = r.occurrences || 1;
-      row.getCell(4).value = r.subject;
-      row.getCell(5).value = r.ticket;
-      row.getCell(6).value = r.account;
-      row.getCell(7).value = r.action;
-      row.getCell(8).value = r.parentCategory;
-      row.getCell(9).value = r.notes;
-      row.getCell(10).value = r.status;
-      row.getCell(11).value = r.key;
-      row.commit();
-    });
-
-    // Sheet 2: Category & Status Summary
-    const sumWs = outWb.addWorksheet('Category Summary');
-    sumWs.getColumn(1).width = 28;
-    sumWs.getColumn(2).width = 16;
-    sumWs.getColumn(3).width = 16;
-    sumWs.getColumn(4).width = 16;
-    const sr1 = sumWs.getRow(1);
-    ['Parent Category', 'Total Requests', 'Open', 'Completed'].forEach((h, i) => {
-      const c = sr1.getCell(i + 1);
-      c.value = h;
-      c.font = { bold: true, color: { argb: 'FFF8FAFC' }, size: 11 };
-      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
-    });
-    sr1.commit();
-
-    const byCat = new Map();
-    rows.forEach(r => {
-      const entry = byCat.get(r.parentCategory) || { total: 0, open: 0, done: 0 };
-      entry.total++;
-      if (isCompletedStatus(r.status)) entry.done++;
-      else entry.open++;
-      byCat.set(r.parentCategory, entry);
-    });
-    Array.from(byCat.entries())
-      .sort((a, b) => b[1].total - a[1].total)
-      .forEach(([cat, stats], idx) => {
-        const sr = sumWs.getRow(idx + 2);
-        sr.getCell(1).value = cat;
-        sr.getCell(2).value = stats.total;
-        sr.getCell(3).value = stats.open;
-        sr.getCell(4).value = stats.done;
-        sr.commit();
-      });
-
-    const buf = await outWb.xlsx.writeBuffer();
-    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Master_Tracker_Rollup_${getTodayFormatted()}.xlsx`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    showToast(`Exported ${rows.length} aggregated rows to Master_Tracker_Rollup_${getTodayFormatted()}.xlsx`, 'success');
-  } catch (err) {
-    console.error('Export Master Rollup error:', err);
-    showModalAlert({ title: 'Export Error', message: err.message, variant: 'danger' });
-  }
-}
-
-async function openMasterRollupModal() {
-  closeToolsMenu();
-  if (!masterRollupModal) return;
-  masterRollupModal.classList.add('open');
-  await scanAndAggregateRollupFolder();
-}
-
-if (menuOpenMasterRollup) {
-  menuOpenMasterRollup.addEventListener('click', openMasterRollupModal);
-}
-if (btnPickMasterRollupFolder) {
-  btnPickMasterRollupFolder.addEventListener('click', async () => {
-    try {
-      if (typeof window.showDirectoryPicker !== 'function') return;
-      rollupCustomDirHandle = await window.showDirectoryPicker({ mode: 'read' });
-      await scanAndAggregateRollupFolder();
-    } catch (err) {
-      if (err.name !== 'AbortError') {
-        showModalAlert({ title: 'Folder Selection Error', message: err.message });
-      }
-    }
-  });
-}
-if (btnRefreshMasterRollup) {
-  btnRefreshMasterRollup.addEventListener('click', scanAndAggregateRollupFolder);
-}
-if (btnExportMasterRollupXlsx) {
-  btnExportMasterRollupXlsx.addEventListener('click', exportMasterRollupToXlsx);
-}
-if (btnCloseMasterRollup) {
-  btnCloseMasterRollup.addEventListener('click', () => masterRollupModal.classList.remove('open'));
-}
-if (masterRollupModal) {
-  masterRollupModal.addEventListener('click', (e) => {
-    if (e.target === masterRollupModal) masterRollupModal.classList.remove('open');
-  });
-}
-if (masterRollupSourceMode) {
-  masterRollupSourceMode.addEventListener('change', scanAndAggregateRollupFolder);
-}
-if (masterRollupDedupCheck) {
-  masterRollupDedupCheck.addEventListener('change', () => {
-    populateMasterRollupFilterDropdowns();
-    renderMasterRollupUI();
-  });
-}
-[masterRollupWorkbookFilter, masterRollupCategoryFilter, masterRollupStatusFilter].forEach(el => {
-  if (el) el.addEventListener('change', renderMasterRollupUI);
-});
-if (masterRollupSearchInput) {
-  masterRollupSearchInput.addEventListener('input', renderMasterRollupUI);
-}
-if (masterRollupCategoryBar) {
-  masterRollupCategoryBar.addEventListener('click', (e) => {
-    const pill = e.target.closest('.rollup-cat-pill');
-    if (!pill || !masterRollupCategoryFilter) return;
-    masterRollupCategoryFilter.value = pill.dataset.cat || '__ALL__';
-    renderMasterRollupUI();
-  });
-}
+let masterRollupState = null;
 
 // ============================================================================
 // 12. PORTABLE WORKSPACE CONFIG (.JSON) EXPORT & IMPORT
@@ -7585,9 +6692,7 @@ function applyAgentDefaultViewOnStartup() {
   if (targetView === 'daily-tracker') return;
   if (document.querySelector('.modal-backdrop.open')) return;
 
-  if (targetView === 'master-rollup' && typeof openMasterRollupModal === 'function') {
-    openMasterRollupModal();
-  } else if (
+  if (
     targetView === 'view-only-inspector' &&
     typeof openViewOnlyTrackerModal === 'function' &&
     workingFileHandle &&
@@ -7622,14 +6727,6 @@ if (agentIdentityRoleSelect) {
     const nextRole = agentIdentityRoleSelect.value;
     if (agentIdentityRoleBadge) {
       agentIdentityRoleBadge.textContent = getAgentRoleDisplayLabel(nextRole);
-    }
-    if (agentIdentityDefaultViewSelect) {
-      const curView = agentIdentityDefaultViewSelect.value;
-      if (nextRole === 'supervisor' && curView === 'daily-tracker') {
-        agentIdentityDefaultViewSelect.value = 'master-rollup';
-      } else if (nextRole === 'agent' && curView === 'master-rollup') {
-        agentIdentityDefaultViewSelect.value = 'daily-tracker';
-      }
     }
   });
 }
@@ -8632,6 +7729,9 @@ async function scaffoldTeamRootDirectoryInteractive() {
     updateSupervisorDirUI();
     updateTemplatesDirUI();
     await scanDirectoryAndLoadWorkbooks(lastSavedWorkbookName);
+    if (typeof ensureAgentNameConfiguredOnConnect === 'function') {
+      await ensureAgentNameConfiguredOnConnect();
+    }
     if (typeof refreshSharedQueueBadgeCount === 'function') {
       refreshSharedQueueBadgeCount().catch(() => {});
     }
@@ -9809,6 +8909,50 @@ function exportCurrentTrackerViewToCsv() {
 
 if (typeof btnExportCurrentViewCsv !== 'undefined' && btnExportCurrentViewCsv) {
   btnExportCurrentViewCsv.addEventListener('click', exportCurrentTrackerViewToCsv);
+}
+
+// --- Auto-Prompt Agent Name on First Folder Connect ---
+let missingAgentNamePromptShownInSession = false;
+
+async function ensureAgentNameConfiguredOnConnect() {
+  if (missingAgentNamePromptShownInSession) return false;
+  if (agentIdentity && agentIdentity.agentName && agentIdentity.agentName.trim()) {
+    return false;
+  }
+  missingAgentNamePromptShownInSession = true;
+
+  const rawFolderName = parentDirHandle && parentDirHandle.name ? parentDirHandle.name.trim() : '';
+  const suggestedName =
+    rawFolderName &&
+    !/^(trackers|agents|defaultagent)$/i.test(rawFolderName) &&
+    !rawFolderName.startsWith('_')
+      ? rawFolderName
+      : '';
+
+  const enteredName = await showModalPrompt({
+    title: '👋 Welcome — Set Your Agent Name',
+    badge: 'One-Time Setup',
+    message:
+      'No Agent Name was found for this browser or workbook yet.\n\n' +
+      'Enter your name so your tracker saves, backups, and LedgerUI mirrors are labeled automatically (your unique Agent UUIDv4 is already generated):',
+    inputLabel: 'Agent Name',
+    defaultValue: suggestedName,
+    placeholder: 'e.g., Elena Rostova',
+    confirmText: 'Save Agent Name',
+    validate: (val) => (!val || !val.trim() ? 'Please enter your Agent Name.' : null)
+  });
+
+  if (!enteredName || !String(enteredName).trim()) return false;
+  const saved = saveAgentIdentity({ agentName: enteredName });
+  scheduleAgentPrivateStateSnapshot();
+  if (teamRootDirHandle) {
+    writeStartupWorkspaceConfigJson().catch(() => {});
+  }
+  if (workbook && workingFileHandle) {
+    await saveWorkbookToDisk({ silentLockAlert: true });
+  }
+  showToast(`Saved Agent Name "${saved.agentName}" (${saved.agentUuid.slice(0, 8)}...).`, 'success');
+  return true;
 }
 
 
