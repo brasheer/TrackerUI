@@ -664,6 +664,9 @@ const WORKBOOK_LAST_VERSION_STORAGE_KEY = 'trackerui_wb_last_version_v1';
 const HIDE_COMPLETED_STORAGE_KEY = 'trackerui_hide_completed_v1';
 const HIDE_UUID_KEY_STORAGE_KEY = 'trackerui_hide_uuid_key_v1';
 const THEME_STORAGE_KEY = 'trackerui_theme_mode'; // 'auto' | 'light' | 'dark'
+const SURFACE_THEME_STORAGE_KEY = 'trackerui_surface_theme_v1'; // 'slate' | 'midnight' | 'graphite' | 'nord' | 'espresso' | 'forest'
+const ACCENT_PALETTE_STORAGE_KEY = 'trackerui_accent_palette_v1'; // preset key or 'custom'
+const CUSTOM_ACCENT_HEX_STORAGE_KEY = 'trackerui_custom_accent_hex_v1';
 const FONT_SCALE_STORAGE_KEY = 'trackerui_font_scale'; // '85' .. '125' (percent)
 const FONT_SCALE_MIN = 85;
 const FONT_SCALE_MAX = 125;
@@ -794,6 +797,12 @@ let themePreference = localStorage.getItem(THEME_STORAGE_KEY) || 'auto';
 if (!['auto', 'light', 'dark'].includes(themePreference)) {
   themePreference = 'auto';
 }
+let surfaceTheme = localStorage.getItem(SURFACE_THEME_STORAGE_KEY) || 'slate';
+let accentPalette = localStorage.getItem(ACCENT_PALETTE_STORAGE_KEY) || 'sky';
+let customAccentHex = localStorage.getItem(CUSTOM_ACCENT_HEX_STORAGE_KEY) || '#38bdf8';
+if (!/^#[0-9a-f]{6}$/i.test(customAccentHex)) {
+  customAccentHex = '#38bdf8';
+}
 let fontScalePercent = parseInt(localStorage.getItem(FONT_SCALE_STORAGE_KEY) || '100', 10);
 if (isNaN(fontScalePercent) || fontScalePercent < FONT_SCALE_MIN || fontScalePercent > FONT_SCALE_MAX) {
   fontScalePercent = 100;
@@ -816,6 +825,12 @@ const btnNewEntry = document.getElementById('btnNewEntry');
 // Appearance & Popover Tools / Setup Menu Elements
 const menuThemeGroup = document.getElementById('menuThemeGroup');
 const menuThemeHint = document.getElementById('menuThemeHint');
+const surfaceThemeSelect = document.getElementById('surfaceThemeSelect');
+const accentPaletteGroup = document.getElementById('accentPaletteGroup');
+const accentPaletteValue = document.getElementById('accentPaletteValue');
+const customAccentColorInput = document.getElementById('customAccentColorInput');
+const customAccentSwatchBtn = document.getElementById('customAccentSwatchBtn');
+const btnResetAppearanceTheme = document.getElementById('btnResetAppearanceTheme');
 const fontSizeSlider = document.getElementById('fontSizeSlider');
 const btnFontDecrease = document.getElementById('btnFontDecrease');
 const btnFontIncrease = document.getElementById('btnFontIncrease');
@@ -837,6 +852,9 @@ const btnResetSupervisorDir = document.getElementById('btnResetSupervisorDir');
 const btnTemplatesDir = document.getElementById('btnTemplatesDir');
 const templatesDirLabel = document.getElementById('templatesDirLabel');
 const btnResetTemplatesDir = document.getElementById('btnResetTemplatesDir');
+const btnTeamRootDir = document.getElementById('btnTeamRootDir');
+const teamRootDirLabel = document.getElementById('teamRootDirLabel');
+const btnResetTeamRootDir = document.getElementById('btnResetTeamRootDir');
 const btnScaffoldTeamRoot = document.getElementById('btnScaffoldTeamRoot');
 const btnOpenAgentIdentity = document.getElementById('btnOpenAgentIdentity');
 const menuAgentIdentityLabel = document.getElementById('menuAgentIdentityLabel');
@@ -889,14 +907,243 @@ function resolveEffectiveTheme(pref = themePreference) {
   return (systemLightMediaQuery && systemLightMediaQuery.matches) ? 'light' : 'dark';
 }
 
+const SURFACE_THEME_VAR_KEYS = [
+  '--bg', '--bg-subtle', '--table-bg', '--table-header-bg',
+  '--surface', '--surface-elevated', '--surface-hover', '--surface-muted', '--input-bg',
+  '--border', '--border-strong', '--text', '--text-secondary', '--text-muted',
+  '--row-stripe', '--pill-neutral-bg', '--code-bg', '--code-border'
+];
+
+const ACCENT_THEME_VAR_KEYS = [
+  '--accent', '--accent-hover', '--accent-contrast',
+  '--accent-soft', '--accent-soft-hover', '--accent-border', '--focus-ring',
+  '--row-hover', '--row-active', '--scratch-range-bg', '--scratch-range-anchor-bg'
+];
+
+const SURFACE_THEME_PRESETS = {
+  slate: { label: 'Slate Navy (Default)', dark: null, light: null },
+  midnight: {
+    label: 'Midnight Contrast',
+    dark: {
+      '--bg': '#05070d', '--bg-subtle': '#0a0e1a', '--table-bg': '#090d17', '--table-header-bg': '#101626',
+      '--surface': '#131a2b', '--surface-elevated': '#192238', '--surface-hover': '#222e4a', '--surface-muted': '#0f1524', '--input-bg': '#0d1320',
+      '--border': '#1f2940', '--border-strong': '#303f61', '--text': '#f8fafc', '--text-secondary': '#cbd5e1', '--text-muted': '#8ea0bd',
+      '--row-stripe': '#0f1525', '--pill-neutral-bg': '#1e2942', '--code-bg': 'rgba(148, 163, 184, 0.14)', '--code-border': 'rgba(148, 163, 184, 0.28)'
+    },
+    light: {
+      '--bg': '#f4f6fb', '--bg-subtle': '#eaedf6', '--table-bg': '#ffffff', '--table-header-bg': '#f8faff',
+      '--surface': '#ffffff', '--surface-elevated': '#ffffff', '--surface-hover': '#eef2fb', '--surface-muted': '#f6f8fd', '--input-bg': '#ffffff',
+      '--border': '#dce2f0', '--border-strong': '#c2cbe0', '--text': '#090d16', '--text-secondary': '#27324a', '--text-muted': '#5b6782',
+      '--row-stripe': '#f3f6fc', '--pill-neutral-bg': '#e2e8f5', '--code-bg': '#eef2fa', '--code-border': '#cbd5e8'
+    }
+  },
+  graphite: {
+    label: 'Graphite Neutral',
+    dark: {
+      '--bg': '#121316', '--bg-subtle': '#17191d', '--table-bg': '#16181c', '--table-header-bg': '#1c1f24',
+      '--surface': '#21242a', '--surface-elevated': '#282c33', '--surface-hover': '#31363f', '--surface-muted': '#1a1d22', '--input-bg': '#181b20',
+      '--border': '#2e323b', '--border-strong': '#434955', '--text': '#f4f4f5', '--text-secondary': '#d4d4d8', '--text-muted': '#a1a1aa',
+      '--row-stripe': '#1c1f24', '--pill-neutral-bg': '#2c3039', '--code-bg': 'rgba(161, 161, 170, 0.14)', '--code-border': 'rgba(161, 161, 170, 0.28)'
+    },
+    light: {
+      '--bg': '#f4f4f5', '--bg-subtle': '#e9e9ec', '--table-bg': '#ffffff', '--table-header-bg': '#fafafa',
+      '--surface': '#ffffff', '--surface-elevated': '#ffffff', '--surface-hover': '#f1f1f3', '--surface-muted': '#f7f7f8', '--input-bg': '#ffffff',
+      '--border': '#e4e4e7', '--border-strong': '#d4d4d8', '--text': '#18181b', '--text-secondary': '#3f3f46', '--text-muted': '#71717a',
+      '--row-stripe': '#f4f4f6', '--pill-neutral-bg': '#e4e4e7', '--code-bg': '#f4f4f5', '--code-border': '#d4d4d8'
+    }
+  },
+  nord: {
+    label: 'Arctic Nord',
+    dark: {
+      '--bg': '#1e222a', '--bg-subtle': '#242933', '--table-bg': '#222731', '--table-header-bg': '#292f3b',
+      '--surface': '#2e3440', '--surface-elevated': '#353c4a', '--surface-hover': '#3e4656', '--surface-muted': '#272c36', '--input-bg': '#252a34',
+      '--border': '#3b4252', '--border-strong': '#4c566a', '--text': '#eceff4', '--text-secondary': '#d8dee9', '--text-muted': '#a5b1c4',
+      '--row-stripe': '#282d38', '--pill-neutral-bg': '#3b4252', '--code-bg': 'rgba(216, 222, 233, 0.12)', '--code-border': 'rgba(216, 222, 233, 0.24)'
+    },
+    light: {
+      '--bg': '#eceff4', '--bg-subtle': '#e5e9f0', '--table-bg': '#f9fafc', '--table-header-bg': '#f0f3f8',
+      '--surface': '#ffffff', '--surface-elevated': '#ffffff', '--surface-hover': '#e8edf4', '--surface-muted': '#f2f5f9', '--input-bg': '#ffffff',
+      '--border': '#d8dee9', '--border-strong': '#c4ccd9', '--text': '#2e3440', '--text-secondary': '#3b4252', '--text-muted': '#5c677d',
+      '--row-stripe': '#eff2f7', '--pill-neutral-bg': '#dfe5ef', '--code-bg': '#e9edf4', '--code-border': '#cad2e0'
+    }
+  },
+  espresso: {
+    label: 'Warm Espresso',
+    dark: {
+      '--bg': '#161210', '--bg-subtle': '#1d1714', '--table-bg': '#1b1613', '--table-header-bg': '#231d19',
+      '--surface': '#29211c', '--surface-elevated': '#322822', '--surface-hover': '#3d312a', '--surface-muted': '#211b17', '--input-bg': '#1e1815',
+      '--border': '#3a2f28', '--border-strong': '#514239', '--text': '#f7f3ef', '--text-secondary': '#ded4cb', '--text-muted': '#b3a396',
+      '--row-stripe': '#221c18', '--pill-neutral-bg': '#382d27', '--code-bg': 'rgba(214, 198, 184, 0.12)', '--code-border': 'rgba(214, 198, 184, 0.24)'
+    },
+    light: {
+      '--bg': '#f7f4f0', '--bg-subtle': '#efeae4', '--table-bg': '#fffdfb', '--table-header-bg': '#faf6f2',
+      '--surface': '#ffffff', '--surface-elevated': '#ffffff', '--surface-hover': '#f4eee8', '--surface-muted': '#f9f5f0', '--input-bg': '#ffffff',
+      '--border': '#e6ddd4', '--border-strong': '#d4c6b9', '--text': '#231a15', '--text-secondary': '#463830', '--text-muted': '#766458',
+      '--row-stripe': '#f6f1eb', '--pill-neutral-bg': '#eae1d8', '--code-bg': '#f3ece5', '--code-border': '#d8cabd'
+    }
+  },
+  forest: {
+    label: 'Deep Forest',
+    dark: {
+      '--bg': '#0b1411', '--bg-subtle': '#101c17', '--table-bg': '#0e1915', '--table-header-bg': '#14231d',
+      '--surface': '#192a23', '--surface-elevated': '#20352c', '--surface-hover': '#284136', '--surface-muted': '#13211b', '--input-bg': '#121e19',
+      '--border': '#263d33', '--border-strong': '#365648', '--text': '#eef7f3', '--text-secondary': '#cae0d6', '--text-muted': '#90b0a2',
+      '--row-stripe': '#14221c', '--pill-neutral-bg': '#22382f', '--code-bg': 'rgba(167, 215, 194, 0.12)', '--code-border': 'rgba(167, 215, 194, 0.24)'
+    },
+    light: {
+      '--bg': '#f0f5f2', '--bg-subtle': '#e5eee9', '--table-bg': '#fcfefd', '--table-header-bg': '#f4f9f6',
+      '--surface': '#ffffff', '--surface-elevated': '#ffffff', '--surface-hover': '#e8f2ec', '--surface-muted': '#f3f8f5', '--input-bg': '#ffffff',
+      '--border': '#d5e4dc', '--border-strong': '#bbd2c6', '--text': '#10241b', '--text-secondary': '#274437', '--text-muted': '#557566',
+      '--row-stripe': '#eef5f1', '--pill-neutral-bg': '#dce9e2', '--code-bg': '#eaf3ee', '--code-border': '#c4d8cd'
+    }
+  }
+};
+
+const ACCENT_PALETTE_PRESETS = {
+  sky: { label: 'Sky', dark: '#38bdf8', light: '#0284c7' },
+  indigo: { label: 'Indigo', dark: '#818cf8', light: '#4f46e5' },
+  violet: { label: 'Violet', dark: '#c084fc', light: '#7c3aed' },
+  emerald: { label: 'Emerald', dark: '#34d399', light: '#059669' },
+  teal: { label: 'Teal', dark: '#2dd4bf', light: '#0d9488' },
+  amber: { label: 'Amber', dark: '#fbbf24', light: '#d97706' },
+  rose: { label: 'Rose', dark: '#fb7185', light: '#e11d48' },
+  coral: { label: 'Coral', dark: '#f97316', light: '#ea580c' }
+};
+
+function parseHexColorRgb(hex) {
+  const clean = String(hex || '').trim().replace(/^#/, '');
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return null;
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16)
+  };
+}
+
+function rgbToHexColor(r, g, b) {
+  const clamp = (n) => Math.max(0, Math.min(255, Math.round(n)));
+  return '#' + [clamp(r), clamp(g), clamp(b)].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+function mixRgbColor(rgbA, rgbB, ratioB) {
+  const t = Math.max(0, Math.min(1, ratioB));
+  return {
+    r: rgbA.r * (1 - t) + rgbB.r * t,
+    g: rgbA.g * (1 - t) + rgbB.g * t,
+    b: rgbA.b * (1 - t) + rgbB.b * t
+  };
+}
+
+function getRelativeLuminance(rgb) {
+  const toLinear = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(rgb.r) + 0.7152 * toLinear(rgb.g) + 0.0722 * toLinear(rgb.b);
+}
+
+function deriveAccentTokensFromHex(hex, effectiveMode = 'dark') {
+  const baseRgb = parseHexColorRgb(hex) || { r: 56, g: 189, b: 248 };
+  const isLight = effectiveMode === 'light';
+  let activeRgb = baseRgb;
+
+  // Ensure vibrant custom hexes remain legible on light backgrounds
+  if (isLight && getRelativeLuminance(activeRgb) > 0.44) {
+    activeRgb = mixRgbColor(activeRgb, { r: 15, g: 23, b: 42 }, 0.28);
+  }
+
+  const hoverRgb = isLight
+    ? mixRgbColor(activeRgb, { r: 0, g: 0, b: 0 }, 0.18)
+    : mixRgbColor(activeRgb, { r: 0, g: 0, b: 0 }, 0.16);
+
+  const lum = getRelativeLuminance(activeRgb);
+  const contrastHex = lum > 0.34 ? '#082032' : '#ffffff';
+  const rgba = (alpha) => `rgba(${Math.round(activeRgb.r)}, ${Math.round(activeRgb.g)}, ${Math.round(activeRgb.b)}, ${alpha})`;
+
+  return {
+    '--accent': rgbToHexColor(activeRgb.r, activeRgb.g, activeRgb.b),
+    '--accent-hover': rgbToHexColor(hoverRgb.r, hoverRgb.g, hoverRgb.b),
+    '--accent-contrast': contrastHex,
+    '--accent-soft': rgba(isLight ? 0.10 : 0.14),
+    '--accent-soft-hover': rgba(isLight ? 0.17 : 0.23),
+    '--accent-border': rgba(isLight ? 0.30 : 0.36),
+    '--focus-ring': rgba(isLight ? 0.20 : 0.24),
+    '--row-hover': isLight
+      ? rgbToHexColor(...Object.values(mixRgbColor({ r: 255, g: 255, b: 255 }, activeRgb, 0.10)))
+      : rgba(0.11),
+    '--row-active': isLight
+      ? rgbToHexColor(...Object.values(mixRgbColor({ r: 255, g: 255, b: 255 }, activeRgb, 0.17)))
+      : rgba(0.18),
+    '--scratch-range-bg': rgba(isLight ? 0.13 : 0.16),
+    '--scratch-range-anchor-bg': rgba(isLight ? 0.04 : 0.06)
+  };
+}
+
+function applySurfaceAndAccentThemeToDOM(effective = resolveEffectiveTheme(themePreference)) {
+  const rootStyle = document.documentElement.style;
+  if (!SURFACE_THEME_PRESETS[surfaceTheme]) surfaceTheme = 'slate';
+  if (accentPalette !== 'custom' && !ACCENT_PALETTE_PRESETS[accentPalette]) accentPalette = 'sky';
+
+  const surfPreset = SURFACE_THEME_PRESETS[surfaceTheme];
+  const surfVars = surfPreset ? surfPreset[effective] : null;
+  if (surfVars) {
+    SURFACE_THEME_VAR_KEYS.forEach(k => {
+      if (surfVars[k]) rootStyle.setProperty(k, surfVars[k]);
+      else rootStyle.removeProperty(k);
+    });
+  } else {
+    SURFACE_THEME_VAR_KEYS.forEach(k => rootStyle.removeProperty(k));
+  }
+
+  if (accentPalette === 'sky') {
+    ACCENT_THEME_VAR_KEYS.forEach(k => rootStyle.removeProperty(k));
+  } else {
+    const presetHex = accentPalette === 'custom'
+      ? customAccentHex
+      : ACCENT_PALETTE_PRESETS[accentPalette][effective];
+    const tokens = deriveAccentTokensFromHex(presetHex, effective);
+    Object.entries(tokens).forEach(([k, v]) => rootStyle.setProperty(k, v));
+  }
+
+  if (metaThemeColor) {
+    const metaBg = (surfVars && surfVars['--table-bg']) || (effective === 'light' ? '#ffffff' : '#0f172a');
+    metaThemeColor.setAttribute('content', metaBg);
+  }
+
+  if (surfaceThemeSelect) {
+    surfaceThemeSelect.value = surfaceTheme;
+  }
+  if (accentPaletteGroup) {
+    accentPaletteGroup.querySelectorAll('.accent-swatch-btn[data-accent-choice]').forEach(btn => {
+      const active = btn.dataset.accentChoice === accentPalette;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+  if (customAccentSwatchBtn) {
+    customAccentSwatchBtn.classList.toggle('active', accentPalette === 'custom');
+    customAccentSwatchBtn.style.setProperty('--swatch-color', customAccentHex);
+  }
+  if (customAccentColorInput) {
+    customAccentColorInput.value = customAccentHex;
+  }
+  if (accentPaletteValue) {
+    accentPaletteValue.textContent = accentPalette === 'custom'
+      ? customAccentHex.toUpperCase()
+      : (ACCENT_PALETTE_PRESETS[accentPalette]?.label || 'Sky');
+  }
+  if (btnResetAppearanceTheme) {
+    const isCustomized = surfaceTheme !== 'slate' || accentPalette !== 'sky';
+    btnResetAppearanceTheme.style.display = isCustomized ? 'inline-block' : 'none';
+  }
+}
+
 function applyThemeToDOM() {
   const effective = resolveEffectiveTheme(themePreference);
   document.documentElement.setAttribute('data-theme', effective);
   document.documentElement.style.colorScheme = effective;
 
-  if (metaThemeColor) {
-    metaThemeColor.setAttribute('content', effective === 'light' ? '#ffffff' : '#0f172a');
-  }
+  applySurfaceAndAccentThemeToDOM(effective);
 
   const updateSegButtons = (container) => {
     if (!container) return;
@@ -918,11 +1165,62 @@ function applyThemeToDOM() {
   }
 }
 
+function setSurfaceTheme(nextTheme, { persist = true, announce = false } = {}) {
+  if (!SURFACE_THEME_PRESETS[nextTheme]) return;
+  surfaceTheme = nextTheme;
+  if (persist) {
+    localStorage.setItem(SURFACE_THEME_STORAGE_KEY, surfaceTheme);
+    if (typeof scheduleAgentPrivateStateSnapshot === 'function') scheduleAgentPrivateStateSnapshot();
+  }
+  applyThemeToDOM();
+  if (announce) {
+    showToast(`Color theme set to ${SURFACE_THEME_PRESETS[nextTheme].label}.`, 'info');
+  }
+}
+
+function setAccentPalette(nextAccent, { persist = true, announce = false } = {}) {
+  if (nextAccent !== 'custom' && !ACCENT_PALETTE_PRESETS[nextAccent]) return;
+  accentPalette = nextAccent;
+  if (persist) {
+    localStorage.setItem(ACCENT_PALETTE_STORAGE_KEY, accentPalette);
+    if (typeof scheduleAgentPrivateStateSnapshot === 'function') scheduleAgentPrivateStateSnapshot();
+  }
+  applyThemeToDOM();
+  if (announce) {
+    const lbl = nextAccent === 'custom' ? customAccentHex.toUpperCase() : ACCENT_PALETTE_PRESETS[nextAccent].label;
+    showToast(`Accent color set to ${lbl}.`, 'info');
+  }
+}
+
+function setCustomAccentHex(nextHex, { persist = true } = {}) {
+  const clean = String(nextHex || '').trim();
+  if (!/^#[0-9a-f]{6}$/i.test(clean)) return;
+  customAccentHex = clean.toLowerCase();
+  accentPalette = 'custom';
+  if (persist) {
+    localStorage.setItem(CUSTOM_ACCENT_HEX_STORAGE_KEY, customAccentHex);
+    localStorage.setItem(ACCENT_PALETTE_STORAGE_KEY, 'custom');
+    if (typeof scheduleAgentPrivateStateSnapshot === 'function') scheduleAgentPrivateStateSnapshot();
+  }
+  applyThemeToDOM();
+}
+
+function resetAppearanceThemeDefaults() {
+  surfaceTheme = 'slate';
+  accentPalette = 'sky';
+  localStorage.setItem(SURFACE_THEME_STORAGE_KEY, 'slate');
+  localStorage.setItem(ACCENT_PALETTE_STORAGE_KEY, 'sky');
+  if (typeof scheduleAgentPrivateStateSnapshot === 'function') scheduleAgentPrivateStateSnapshot();
+  applyThemeToDOM();
+  showToast('Reset Color Theme & Accent Palette to defaults.', 'info');
+}
+
 function setThemePreference(nextPref, { persist = true, announce = false } = {}) {
   if (!['auto', 'light', 'dark'].includes(nextPref)) return;
   themePreference = nextPref;
   if (persist) {
     localStorage.setItem(THEME_STORAGE_KEY, themePreference);
+    if (typeof scheduleAgentPrivateStateSnapshot === 'function') scheduleAgentPrivateStateSnapshot();
   }
   applyThemeToDOM();
   if (announce) {
@@ -985,6 +1283,30 @@ if (systemLightMediaQuery) {
     setThemePreference(btn.dataset.themeChoice, { persist: true, announce: false });
   });
 });
+
+if (surfaceThemeSelect) {
+  surfaceThemeSelect.addEventListener('change', (e) => {
+    setSurfaceTheme(e.target.value, { persist: true, announce: false });
+  });
+}
+
+if (accentPaletteGroup) {
+  accentPaletteGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('.accent-swatch-btn[data-accent-choice]');
+    if (!btn || !btn.dataset.accentChoice) return;
+    setAccentPalette(btn.dataset.accentChoice, { persist: true, announce: false });
+  });
+}
+
+if (customAccentColorInput) {
+  customAccentColorInput.addEventListener('input', (e) => {
+    setCustomAccentHex(e.target.value, { persist: true });
+  });
+}
+
+if (btnResetAppearanceTheme) {
+  btnResetAppearanceTheme.addEventListener('click', resetAppearanceThemeDefaults);
+}
 
 if (fontSizeSlider) {
   fontSizeSlider.addEventListener('input', (e) => {
@@ -1095,6 +1417,7 @@ const btnDockResumeDraft = document.getElementById('btnDockResumeDraft');
 const btnDockPullPrior = document.getElementById('btnDockPullPrior');
 const btnDockSyncForward = document.getElementById('btnDockSyncForward');
 const btnDockTicketDetails = document.getElementById('btnDockTicketDetails');
+const btnDockSendToQueue = document.getElementById('btnDockSendToQueue');
 const btnDockOpenModal = document.getElementById('btnDockOpenModal');
 const btnDockToggleLayout = document.getElementById('btnDockToggleLayout');
 const btnDockResetLayout = document.getElementById('btnDockResetLayout');
@@ -1130,6 +1453,7 @@ const ticketQuickNoteForm = document.getElementById('ticketQuickNoteForm');
 const ticketQuickNoteTargetBadge = document.getElementById('ticketQuickNoteTargetBadge');
 const ticketQuickNoteInput = document.getElementById('ticketQuickNoteInput');
 const btnTicketSyncForward = document.getElementById('btnTicketSyncForward');
+const btnTicketSendToQueue = document.getElementById('btnTicketSendToQueue');
 const btnTicketEditInDock = document.getElementById('btnTicketEditInDock');
 const btnCloseTicketDetails = document.getElementById('btnCloseTicketDetails');
 
@@ -2030,7 +2354,7 @@ if (typeof document !== 'undefined') {
 }
 
 // --- 9. APP VERSION, MULTI-TAB INSTANCE LOCKING, CHROME CHECK & PWA SERVICE WORKER ---
-const APP_VERSION = 'v1.22.0';
+const APP_VERSION = 'v1.23.0';
 
 function syncAppVersionDOM() {
   if (typeof document === 'undefined') return;

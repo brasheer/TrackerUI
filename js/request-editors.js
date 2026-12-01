@@ -1909,6 +1909,9 @@ function setBottomDockNewMode(focusInput = false, { restoreSavedDraft = false, c
   if (btnDockTicketDetails) {
     btnDockTicketDetails.style.display = 'none';
   }
+  if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
+    btnDockSendToQueue.style.display = 'none';
+  }
   if (btnDockCancelEdit) {
     btnDockCancelEdit.style.display = 'none';
   }
@@ -1988,6 +1991,10 @@ function loadRowIntoBottomDock(sheetName, rowNumber, focusInput = false, { expan
   }
   if (btnDockTicketDetails) {
     btnDockTicketDetails.style.display = 'inline-block';
+  }
+  if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
+    const canQueue = Boolean(teamRootDirHandle || cachedTeamRootDirHandle || parentDirHandle || supervisorDirHandle);
+    btnDockSendToQueue.style.display = canQueue ? 'inline-block' : 'none';
   }
   if (btnDockCancelEdit) {
     btnDockCancelEdit.style.display = 'inline-block';
@@ -2709,6 +2716,30 @@ if (btnTicketEditInDock) {
     if (!activeTicketDetailsTarget) return;
     ticketDetailsModal.classList.remove('open');
     loadRowIntoBottomDock(activeTicketDetailsTarget.sheetName, activeTicketDetailsTarget.rowNumber, true);
+  });
+}
+
+if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
+  btnDockSendToQueue.addEventListener('click', async () => {
+    if (!dockEditingTarget || typeof publishExistingRequestToSharedQueue !== 'function') return;
+    const item = allRows.find(
+      r => r.sheetName === dockEditingTarget.sheetName && r.rowNumber === dockEditingTarget.rowNumber
+    ) || allRows.find(r => r.key === dockEditingTarget.key);
+    if (item) {
+      await publishExistingRequestToSharedQueue(item);
+    }
+  });
+}
+
+if (typeof btnTicketSendToQueue !== 'undefined' && btnTicketSendToQueue) {
+  btnTicketSendToQueue.addEventListener('click', async () => {
+    if (!activeTicketDetailsTarget || typeof publishExistingRequestToSharedQueue !== 'function') return;
+    const item = allRows.find(
+      r => r.sheetName === activeTicketDetailsTarget.sheetName && r.rowNumber === activeTicketDetailsTarget.rowNumber
+    ) || allRows.find(r => r.key === activeTicketDetailsTarget.key);
+    if (item) {
+      await publishExistingRequestToSharedQueue(item);
+    }
   });
 }
 

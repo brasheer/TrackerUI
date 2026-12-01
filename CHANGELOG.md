@@ -8,7 +8,31 @@ This document records the version release history, major feature rollouts, bug f
 
 ## Version Release History
 
-### `v1.22.0` (Current — `meerkat`)
+### `v1.23.0` (Current — `meerkat`)
+- **📥 Zero-Friction `_SharedQueue/` Sync with LedgerUI (`ledgerui.aarontrent.us`) (`index.html`, `css/styles.css`, `js/shared-queue.js`, `js/request-editors.js`, `js/directory-handles.js`, `CONTRACT.md`)**:
+  - Implemented [`CONTRACT.md`](CONTRACT.md) Section 3.4 **Zero-Friction Out-Sick & Takeover Claim Resolution** (`isClaimOwnerActiveToday()`, `resolveWinningClaimForQueueItem()`): active claims made today take priority over stale prior-day claims so out-sick tickets can be claimed in 1 click without friction, while active-today claims offer **`⚡ Claim Anyway`** (`takeover: true`) with confirmation and simultaneous race tiebreakers offer immediate takeover.
+  - Added a direct **Team Root Folder (`#btnTeamRootDir` / `#teamRootDirLabel`)** link in **`⚙️ Setup ▾ → Directories & Mirroring`** plus a live `#sharedQueueFolderBar` and `#sharedQueueLedgerMismatchBar` inside `#sharedQueueModal`, reading `_Config/ledger-manifest.json` authoritatively and never creating orphan `_SharedQueue/` or `_ViewOnly_JSON/` directories inside `supervisorDirHandle`.
+  - Added **`📤 Send to Queue`** (`#btnDockSendToQueue` in the bottom editor dock and `#btnTicketSendToQueue` in `#ticketDetailsModal`), duplicate-row-safe queue claiming (updating existing rows on the target tab and merging historical notes), closed-item filtering (`queueStatus` closed/completed/cancelled/archived), `Claimed Today (Team)` filter option, and throttled window-focus/visibility badge refreshes.
+- **🛡️ Reload Auto-Reconnect Hardening (`js/directory-handles.js`)**:
+  - Added `verifyDirectoryHandleAccess()` (checking `queryPermission` + disk readability via `values().next()`) and a shared `reconnectInFlightPromise` lock inside `attemptReconnectFolders()`, verifying the primary Agent Folder *before* hiding `#btnReconnect`/`#btnLinkFile`, automatically pruning stale moved/deleted folder handles from `IndexedDB`, and avoiding secondary `requestPermission()` calls that conflicted with Chromium's single transient user-activation window.
+- **🎨 Custom Color Theming & Accent Palettes (`index.html`, `css/styles.css`, `js/core-ui.js`, `js/backups-state.js`)**:
+  - Added **Color Theme** (`Slate Navy`, `Midnight Contrast`, `Graphite Neutral`, `Arctic Nord`, `Warm Espresso`, `Deep Forest`) and **Accent Color** (`Sky`, `Indigo`, `Violet`, `Emerald`, `Teal`, `Amber`, `Rose`, `Coral`, plus a custom hex `<input type="color">` picker) directly inside **`⚙️ Setup ▾ → Appearance & Display`**.
+  - Dynamically derives accessible `--accent-contrast` (via WCAG relative luminance), `--accent-hover`, `--accent-soft`, `--accent-border`, `--focus-ring`, row hover/active tints, and `<meta id="metaThemeColor">` across Light, Auto, and Dark modes, and persists settings in `localStorage`, `.json` Workspace Config export/import, and `_State/` Chrome-wipe recovery snapshots.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v62'` in [`sw.js`](sw.js) and synced `?v=1.23.0` version tags and query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.22.1` (`meerkat`)
+- **🧩 Modular Split of `js/workbook-io.js` into 5 Focused Zero-Build Scripts (`index.html`, `sw.js`, `AGENTS.md`, `FUTURE_FEATURES.md`)**:
+  - Replaced the 8,958-line [`js/workbook-io.js`](js/workbook-io.js) monolith with five cohesive classic `<script>` modules loaded sequentially without bundlers:
+    1. **[`js/directory-handles.js`](js/directory-handles.js)**: IndexedDB handle persistence, folder pickers, auto-reconnect, multi-profile runtime snapshots & tab switching, Team Root scaffolding, and first-connect Agent Name prompt.
+    2. **[`js/xlsx-openxml.js`](js/xlsx-openxml.js)**: OpenXML ZIP preservation/repair, ExcelJS load/save, schema bootstrap/repair, daily tab CRUD, primary save fail-safe staging, and dual-write mirroring.
+    3. **[`js/schema-mapper.js`](js/schema-mapper.js)**: Standard & Custom Department schema discovery, reference sheet parsing (`Master Accounts`, `Yard List`, `validation lists`) & bidirectional auto-fill, and `#schemaMapperModal`.
+    4. **[`js/backups-state.js`](js/backups-state.js)**: Portable `.json` workspace config export/import, Agent Identity modal & startup view routing, hidden `TrackerConfig` sheet read/write, rolling `_Backups/` ring buffer & `#backupRestoreModal`, and `_State/` Chrome-wipe recovery.
+    5. **[`js/shared-queue.js`](js/shared-queue.js)**: Explicit `ledgerId` manifest binding, `_ViewOnly_JSON/` mirror emission, conflict-free `_SharedQueue/` modal/claiming/releasing, and UTF-8 BOM `.csv` export.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v61'` and updated `ASSETS_TO_CACHE` in [`sw.js`](sw.js), and synced `?v=1.22.1` version tags and query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.22.0` (`meerkat`)
 - **🎛️ Split Header Menus (`🛠️ Tools ▾` + `⚙️ Setup ▾`) & Removed Header Theme Bar (`index.html`, `css/styles.css`, `js/core-ui.js`, `js/workbook-io.js`)**:
   - Removed the Light/Auto/Dark segmented switcher from the primary header bar to free horizontal space.
   - Split the single `Tools & Setup` dropdown into two focused menus:

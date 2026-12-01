@@ -1,0 +1,1460 @@
+// ============================================================================
+// shared-queue.js — Explicit ledgerId Manifest Binding, _ViewOnly_JSON/
+//                   Mirror Emission, Conflict-Free _SharedQueue/ Modal &
+//                   Claiming, and UTF-8 BOM CSV Export
+// ============================================================================
+
+let sharedQueueModalEntries = [];
+let sharedQueueScanningInFlight = false;
+let sharedQueueResolvedSourceInfo = { sourceType: '', folderName: '' };
+let sharedQueueDiscoveredMismatchLedger = null;
+let sharedQueueLastBackgroundRefreshMs = 0;
+
+function getEffectiveActiveLedgerId() {
+  const prof = typeof getActiveTrackerProfile === 'function' ? getActiveTrackerProfile() : null;
+  if (prof && prof.ledgerId && UUID_REGEX.test(prof.ledgerId)) {
+    return prof.ledgerId.toLowerCase();
+  }
+  if (activeLedgerManifest && activeLedgerManifest.ledgerId && UUID_REGEX.test(activeLedgerManifest.ledgerId)) {
+    return activeLedgerManifest.ledgerId.toLowerCase();
+  }
+  if (activeWorkbookTrackerConfig && activeWorkbookTrackerConfig.ledgerId && UUID_REGEX.test(activeWorkbookTrackerConfig.ledgerId)) {
+    return activeWorkbookTrackerConfig.ledgerId.trim().toLowerCase();
+  }
+  return '';
+}
+
+function getEffectiveActiveLedgerName() {
+  const prof = typeof getActiveTrackerProfile === 'function' ? getActiveTrackerProfile() : null;
+  if (prof && prof.ledgerName) return prof.ledgerName;
+  if (activeLedgerManifest && activeLedgerManifest.ledgerName) return activeLedgerManifest.ledgerName;
+  if (activeWorkbookTrackerConfig && activeWorkbookTrackerConfig.ledgerName) return activeWorkbookTrackerConfig.ledgerName;
+  return '';
+}
+
+function bindActiveProfileToLedger(ledgerId, ledgerName = '') {
+  const cleanId = String(ledgerId || '').trim().toLowerCase();
+  if (!UUID_REGEX.test(cleanId)) return;
+  const cleanName = String(ledgerName || '').trim();
+  activeLedgerManifest = { ledgerId: cleanId, ledgerName: cleanName };
+  const prof = typeof getActiveTrackerProfile === 'function' ? getActiveTrackerProfile() : null;
+  if (prof) {
+    prof.ledgerId = cleanId;
+    if (cleanName) prof.ledgerName = cleanName;
+    persistTrackerProfiles();
+  }
+}
+
+async function ensureOrReadLedgerManifest(baseHandle, { createIfMissing = false } = {}) {
+  if (!baseHandle) return null;
+  let cfgDir = null;
+  try {
+    cfgDir = await baseHandle.getDirectoryHandle('_Config', { create: createIfMissing });
+  } catch (_) {
+    return null;
+  }
+
+  try {
+    const fh = await cfgDir.getFileHandle('ledger-manifest.json', { create: false });
+    const file = await fh.getFile();
+    const parsed = JSON.parse(await file.text());
+    if (parsed && UUID_REGEX.test(String(parsed.ledgerId || '').trim())) {
+      bindActiveProfileToLedger(parsed.ledgerId, parsed.ledgerName || '');
+      return parsed;
+    }
+  } catch (_) { /* missing or unreadable */ }
+
+  if (!createIfMissing) return null;
+
+  const existingId = getEffectiveActiveLedgerId();
+  const nextLedgerId = UUID_REGEX.test(existingId) ? existingId : generateTrackingGuid();
+  const nextLedgerName =
+    getEffectiveActiveLedgerName() ||
+    `${String(baseHandle.name || 'Team').trim()} Ledger`;
+  const nowIso = new Date().toISOString();
+  const manifestPayload = {
+    schemaVersion: 'trackerui.ledger.v1',
+    ledgerId: nextLedgerId,
+    ledgerName: nextLedgerName,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    createdBy: {
+      actorUuid: agentIdentity.agentUuid || generateTrackingGuid(),
+      actorName: agentIdentity.agentName || 'Agent'
+    },
+    paths: {
+      mirrorsDir: '_ViewOnly_JSON',
+      sharedQueueDir: '_SharedQueue',
+      ledgerDir: '_Ledger',
+      templatesDir: '_Templates',
+      agentsDir: 'Agents'
+    }
+  };
+  try {
+    const fh = await cfgDir.getFileHandle('ledger-manifest.json', { create: true });
+    const writable = await fh.createWritable();
+    await writable.write(JSON.stringify(manifestPayload, null, 2));
+    await writable.close();
+    bindActiveProfileToLedger(nextLedgerId, nextLedgerName);
+    return manifestPayload;
+  } catch (err) {
+    console.warn('Could not write _Config/ledger-manifest.json:', err);
+    return null;
+  }
+}
+
+function syncQueue4ActionStates() {
+  const hasDir = Boolean(teamRootDirHandle || cachedTeamRootDirHandle || supervisorDirHandle || parentDirHandle);
+  const hasRows = Array.isArray(allRows) && allRows.length > 0;
+  if (typeof menuOpenSharedQueue !== 'undefined' && menuOpenSharedQueue) {
+    menuOpenSharedQueue.disabled = !hasDir;
+  }
+  if (typeof btnOpenSharedQueue !== 'undefined' && btnOpenSharedQueue) {
+    btnOpenSharedQueue.style.display = hasDir ? 'inline-flex' : 'none';
+  }
+  if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
+    btnDockSendToQueue.style.display = (hasDir && typeof dockEditingTarget !== 'undefined' && dockEditingTarget)
+      ? 'inline-block'
+      : 'none';
+  }
+  if (typeof btnTicketSendToQueue !== 'undefined' && btnTicketSendToQueue) {
+    btnTicketSendToQueue.disabled = !hasDir;
+  }
+  if (typeof btnExportCurrentViewCsv !== 'undefined' && btnExportCurrentViewCsv) {
+    btnExportCurrentViewCsv.disabled = !workbook || !hasRows;
+  }
+  if (typeof btnRestoreBrowserState !== 'undefined' && btnRestoreBrowserState) {
+    btnRestoreBrowserState.disabled = !hasDir;
+  }
+}
+
+function buildWorkbookSlug(fileName) {
+  const base = String(fileName || 'workbook')
+    .replace(/\.xlsx$/i, '')
+    .replace(/\s*\(view only\)\s*$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return (base || 'workbook').slice(0, 64);
+}
+
+async function resolveJsonMirrorsDirHandle({ create = false } = {}) {
+  // 1. Prefer existing _ViewOnly_JSON folder across linked roots without creating orphans
+  const readCandidates = [
+    teamRootDirHandle,
+    parentDirHandle,
+    supervisorDirHandle
+  ].filter(Boolean);
+  for (const dir of readCandidates) {
+    try {
+      return await dir.getDirectoryHandle('_ViewOnly_JSON', { create: false });
+    } catch (_) { /* try next */ }
+  }
+  if (!create) return null;
+
+  // 2. When creating, write to Team Root (never create inside supervisorDirHandle)
+  if (teamRootDirHandle) {
+    try {
+      return await teamRootDirHandle.getDirectoryHandle('_ViewOnly_JSON', { create: true });
+    } catch (_) { /* ignore */ }
+  }
+  if (parentDirHandle && !cachedTeamRootDirHandle) {
+    try {
+      return await parentDirHandle.getDirectoryHandle('_ViewOnly_JSON', { create: true });
+    } catch (_) { /* ignore */ }
+  }
+  return null;
+}
+
+function extractMirrorRecordsFromWorkbook(wb) {
+  if (!wb || typeof wb.eachSheet !== 'function') return { sheetCount: 0, latestSheetName: '', records: [] };
+  const dailyTabs = [];
+  wb.eachSheet((ws) => {
+    const raw = String(ws.name || '').trim();
+    if (DATE_TAB_REGEX.test(raw)) {
+      dailyTabs.push({ ws, name: raw, time: parseDateTab(raw) });
+    }
+  });
+  dailyTabs.sort((a, b) => a.time - b.time);
+
+  const grouped = new Map();
+  dailyTabs.forEach(({ ws, name }) => {
+    const colMap = getWorksheetColumnMap(ws);
+    ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+      if (rowNumber === 1) return;
+      let hasVisible = false;
+      const customValues = {};
+      if (colMap.isCustomSchema && Array.isArray(colMap.columns)) {
+        colMap.columns.forEach((col) => {
+          const val = cellText(row, col.colIndex);
+          if (val) hasVisible = true;
+          customValues[`col_${col.colIndex}`] = val;
+        });
+      } else {
+        for (let c = 1; c <= 10; c++) {
+          if (cellText(row, c)) {
+            hasVisible = true;
+            break;
+          }
+        }
+      }
+      if (!hasVisible) return;
+
+      let key = cellText(row, colMap.trackingCol).toLowerCase();
+      if (!UUID_REGEX.test(key)) {
+        key = getOrAssignLegacyBackfillGuid(
+          workingFileHandle ? workingFileHandle.name : 'workbook.xlsx',
+          name,
+          rowNumber
+        );
+      }
+
+      const entry = colMap.isCustomSchema
+        ? {
+            key,
+            sheetName: name,
+            rowNumber,
+            subject: colMap.primaryCol ? cellText(row, colMap.primaryCol) : '',
+            ticket: colMap.ticketCol ? cellText(row, colMap.ticketCol) : '',
+            broker: colMap.secondaryCol ? cellText(row, colMap.secondaryCol) : '',
+            master: '',
+            bidder: '',
+            action: colMap.actionCol ? cellText(row, colMap.actionCol) : '',
+            yard: '',
+            lots: '',
+            notes: colMap.notesCol ? cellText(row, colMap.notesCol) : '',
+            status: colMap.statusCol ? cellText(row, colMap.statusCol) : '',
+            customValues
+          }
+        : {
+            key,
+            sheetName: name,
+            rowNumber,
+            subject: cellText(row, 1),
+            ticket: cellText(row, 2),
+            broker: cellText(row, 3),
+            master: cellText(row, 4),
+            bidder: cellText(row, 5),
+            action: cellText(row, 6),
+            yard: cellText(row, 7),
+            lots: cellText(row, 8),
+            notes: cellText(row, 9),
+            status: cellText(row, 10),
+            customValues: null
+          };
+
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(entry);
+    });
+  });
+
+  const records = [];
+  grouped.forEach((entries, trackingUuid) => {
+    const latest = entries[entries.length - 1];
+    const first = entries[0];
+    const uniqueSheets = new Set(entries.map(e => e.sheetName));
+    const timeline = entries.map(e => ({
+      date: e.sheetName,
+      sheetName: e.sheetName,
+      rowNumber: e.rowNumber,
+      status: e.status || '',
+      notes: e.notes || ''
+    }));
+    const aggregatedNotes = entries
+      .filter(e => e.notes && e.notes.trim() !== '')
+      .map(e => `[${e.sheetName}] ${e.notes.trim()}`)
+      .join('\n');
+
+    let overdueInfo = { isOverdue: false, reason: '' };
+    if (typeof evaluateRequestOverdueMetrics === 'function') {
+      const ev = evaluateRequestOverdueMetrics({
+        status: latest.status,
+        firstSeenDate: first.sheetName,
+        carryCount: uniqueSheets.size,
+        targetDateStr: latest.sheetName
+      });
+      overdueInfo = {
+        isOverdue: Boolean(ev && (ev.isOverdue || ev.alreadyOverdue)),
+        reason: (ev && ev.reason) || ''
+      };
+    }
+
+    const accessedMs = typeof getRowLastAccessedMs === 'function' ? getRowLastAccessedMs(trackingUuid) : 0;
+    const actionCat = typeof resolveActionParentCategory === 'function'
+      ? resolveActionParentCategory(latest.action || '')
+      : '';
+
+    records.push({
+      trackingUuid,
+      parentTrackingUuid: null,
+      subject: latest.subject || '',
+      ticketNumber: latest.ticket || '',
+      masterTicketNumber: '',
+      subTicketNumbers: [],
+      brokerName: latest.broker || '',
+      masterNumber: latest.master || '',
+      bidderNumber: latest.bidder || '',
+      requestedAction: latest.action || '',
+      actionCategory: actionCat || '',
+      yardNumber: latest.yard || '',
+      lotNumbers: latest.lots || '',
+      notes: aggregatedNotes || latest.notes || '',
+      status: latest.status || '',
+      customValues: latest.customValues || {},
+      firstSeenDate: first.sheetName,
+      lastSeenDate: latest.sheetName,
+      latestSheetName: latest.sheetName,
+      latestRowNumber: latest.rowNumber,
+      carryCount: uniqueSheets.size,
+      isOverdue: overdueInfo.isOverdue,
+      overdueReason: overdueInfo.reason,
+      lastAccessedAt: accessedMs > 0 ? new Date(accessedMs).toISOString() : '',
+      timeline
+    });
+  });
+
+  const latestSheetName = dailyTabs.length > 0 ? dailyTabs[dailyTabs.length - 1].name : '';
+  return { sheetCount: dailyTabs.length, latestSheetName, records };
+}
+
+async function writeJsonViewOnlyMirror() {
+  if (!workbook || !workingFileHandle) return false;
+  if (!isActiveProfileJsonMirrorEnabled()) return false;
+  const mirrorsDir = await resolveJsonMirrorsDirHandle({ create: true });
+  if (!mirrorsDir) return false;
+
+  const agentUuid = (agentIdentity && UUID_REGEX.test(agentIdentity.agentUuid || ''))
+    ? agentIdentity.agentUuid.toLowerCase()
+    : generateTrackingGuid();
+  const workbookSlug = buildWorkbookSlug(workingFileHandle.name);
+  const fileName = `mirror_${agentUuid}__${workbookSlug}.json`;
+  const activeProf = getActiveTrackerProfile();
+  const { sheetCount, latestSheetName, records } = extractMirrorRecordsFromWorkbook(workbook);
+
+  const columnsMeta = (activeSchemaConfig && Array.isArray(activeSchemaConfig.columns) && activeSchemaConfig.columns.length > 0)
+    ? activeSchemaConfig.columns.map(c => ({
+        col: c.colIndex,
+        header: c.header,
+        label: c.label || c.header,
+        role: c.role || 'extra'
+      }))
+    : [];
+
+  const payload = {
+    schemaVersion: 'trackerui.mirror.v1',
+    ledgerId: getEffectiveActiveLedgerId(),
+    ledgerName: getEffectiveActiveLedgerName(),
+    exportedAt: new Date().toISOString(),
+    appVersion: APP_VERSION,
+    agent: {
+      agentUuid,
+      agentName: (agentIdentity && agentIdentity.agentName) || '',
+      role: (agentIdentity && agentIdentity.role) || 'agent'
+    },
+    workbook: {
+      workbookSlug,
+      fileName: workingFileHandle.name,
+      profileId: activeProfileId || DEFAULT_TRACKER_PROFILE_ID,
+      profileName: activeProf ? activeProf.name : 'Daily Tracker',
+      schemaMode: (activeSchemaConfig && !activeSchemaConfig.isStandardSchema) ? 'custom' : 'standard',
+      sheetCount,
+      latestSheetName,
+      columns: columnsMeta
+    },
+    records
+  };
+
+  if (typeof window !== 'undefined') {
+    window.__lastTrackerWorkbookWriteAt = Date.now();
+  }
+  const fh = await mirrorsDir.getFileHandle(fileName, { create: true });
+  const writable = await fh.createWritable();
+  await writable.write(JSON.stringify(payload, null, 2));
+  await writable.close();
+  if (typeof window !== 'undefined') {
+    window.__lastTrackerWorkbookWriteAt = Date.now();
+  }
+  return true;
+}
+
+// --- Conflict-Free Shared Request Queue (_SharedQueue/) ---
+function getLocalCalendarDates(dt = new Date()) {
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return {
+    mmDdYyyy: `${mm}-${dd}-${yyyy}`,
+    yyyyMmDd: `${yyyy}-${mm}-${dd}`
+  };
+}
+
+function doesTimestampMatchToday(rawVal) {
+  const str = String(rawVal || '').trim();
+  if (!str) return false;
+  const { mmDdYyyy, yyyyMmDd } = getLocalCalendarDates();
+  if (str === mmDdYyyy || str === yyyyMmDd) return true;
+
+  // Handle MM/DD/YYYY or M/D/YYYY
+  const usMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+  if (usMatch) {
+    const mm = String(parseInt(usMatch[1], 10)).padStart(2, '0');
+    const dd = String(parseInt(usMatch[2], 10)).padStart(2, '0');
+    let yyyy = parseInt(usMatch[3], 10);
+    if (yyyy < 100) yyyy += 2000;
+    return `${mm}-${dd}-${yyyy}` === mmDdYyyy;
+  }
+
+  // Handle ISO-8601 date-time strings in local calendar timezone
+  const ms = Date.parse(str);
+  if (!Number.isFinite(ms)) return false;
+  return getLocalCalendarDates(new Date(ms)).yyyyMmDd === yyyyMmDd;
+}
+
+function isClaimOwnerActiveToday(claim, item = null) {
+  if (!claim) return false;
+  if (doesTimestampMatchToday(claim.claimedAt)) return true;
+
+  const claimAgent = String(claim.agentUuid || '').trim().toLowerCase();
+  const checkActivity = (act) => {
+    if (!act || typeof act !== 'object') return false;
+    return (
+      doesTimestampMatchToday(act.agentLatestSeenDate) ||
+      doesTimestampMatchToday(act.lastSeenDate) ||
+      doesTimestampMatchToday(act.lastAccessedAt)
+    );
+  };
+
+  if (checkActivity(claim.ownerActivity)) return true;
+  if (item && item.ownerActivity && typeof item.ownerActivity === 'object') {
+    const itemOwnerUuid = String(item.ownerActivity.agentUuid || '').trim().toLowerCase();
+    if (!itemOwnerUuid || !claimAgent || itemOwnerUuid === claimAgent) {
+      if (checkActivity(item.ownerActivity)) return true;
+    }
+  }
+  return false;
+}
+
+async function resolveSharedQueueDirHandle({ create = false, allowPromptCachedTeamRoot = false } = {}) {
+  if (allowPromptCachedTeamRoot && !teamRootDirHandle && cachedTeamRootDirHandle && typeof verifyDirectoryHandleAccess === 'function') {
+    const check = await verifyDirectoryHandleAccess(cachedTeamRootDirHandle, 'readwrite', { allowPrompt: true });
+    if (check.ok) {
+      teamRootDirHandle = cachedTeamRootDirHandle;
+      if (typeof updateTeamRootDirUI === 'function') updateTeamRootDirUI();
+    }
+  }
+
+  const readCandidates = [
+    { handle: teamRootDirHandle, sourceType: 'teamRoot' },
+    { handle: parentDirHandle, sourceType: 'agent' },
+    { handle: supervisorDirHandle, sourceType: 'supervisor' }
+  ].filter(c => Boolean(c.handle));
+
+  for (const cand of readCandidates) {
+    try {
+      const sqDir = await cand.handle.getDirectoryHandle('_SharedQueue', { create: false });
+      sharedQueueResolvedSourceInfo = { sourceType: cand.sourceType, folderName: cand.handle.name || '' };
+      return sqDir;
+    } catch (_) { /* try next */ }
+  }
+
+  if (!create) {
+    sharedQueueResolvedSourceInfo = { sourceType: '', folderName: '' };
+    return null;
+  }
+
+  if (teamRootDirHandle) {
+    try {
+      const sqDir = await teamRootDirHandle.getDirectoryHandle('_SharedQueue', { create: true });
+      sharedQueueResolvedSourceInfo = { sourceType: 'teamRoot', folderName: teamRootDirHandle.name || '' };
+      return sqDir;
+    } catch (_) { /* ignore */ }
+  }
+
+  // Never create orphan _SharedQueue inside supervisorDirHandle or when Team Root is cached/pending
+  if (parentDirHandle && !cachedTeamRootDirHandle) {
+    try {
+      const sqDir = await parentDirHandle.getDirectoryHandle('_SharedQueue', { create: true });
+      sharedQueueResolvedSourceInfo = { sourceType: 'agent', folderName: parentDirHandle.name || '' };
+      return sqDir;
+    } catch (_) { /* ignore */ }
+  }
+
+  sharedQueueResolvedSourceInfo = { sourceType: '', folderName: '' };
+  return null;
+}
+
+function resolveWinningClaimForQueueItem(claimsList, item = null) {
+  const activeClaims = (Array.isArray(claimsList) ? claimsList : [])
+    .filter(c => c && String(c.claimState || '').trim().toLowerCase() === 'claimed' && c.agentUuid);
+  if (activeClaims.length === 0) return null;
+
+  // CONTRACT.md Section 3.4: Active-Today Priority (stale prior-day claims yield to today's claims)
+  const activeTodayClaims = activeClaims.filter(c => isClaimOwnerActiveToday(c, item));
+  const pool = activeTodayClaims.length > 0 ? activeTodayClaims : activeClaims;
+
+  // Explicit takeover: true supersedes non-takeover claims by latest claimedAt
+  const takeoverClaims = pool.filter(c => c.takeover === true);
+  if (takeoverClaims.length > 0) {
+    takeoverClaims.sort((a, b) => {
+      const tA = Date.parse(a.claimedAt || '') || 0;
+      const tB = Date.parse(b.claimedAt || '') || 0;
+      if (tB !== tA) return tB - tA;
+      return String(a.agentUuid).localeCompare(String(b.agentUuid));
+    });
+    return takeoverClaims[0];
+  }
+
+  // Simultaneous non-takeover tiebreaker: earliest claimedAt + lexicographically smallest agentUuid
+  pool.sort((a, b) => {
+    const tA = Date.parse(a.claimedAt || '') || Number.MAX_SAFE_INTEGER;
+    const tB = Date.parse(b.claimedAt || '') || Number.MAX_SAFE_INTEGER;
+    if (tA !== tB) return tA - tB;
+    return String(a.agentUuid).localeCompare(String(b.agentUuid));
+  });
+  return pool[0];
+}
+
+async function scanSharedQueueState() {
+  let manifestFromDisk = null;
+  if (typeof ensureOrReadLedgerManifest === 'function' && (teamRootDirHandle || parentDirHandle)) {
+    manifestFromDisk = await ensureOrReadLedgerManifest(teamRootDirHandle || parentDirHandle, { createIfMissing: false });
+  }
+
+  const sqDir = await resolveSharedQueueDirHandle({ create: false });
+  if (!sqDir) {
+    sharedQueueModalEntries = [];
+    sharedQueueDiscoveredMismatchLedger = null;
+    updateSharedQueueCountBadge(0);
+    renderSharedQueueFolderAndMismatchBanners();
+    return [];
+  }
+
+  let itemsDir = null;
+  let claimsDir = null;
+  try {
+    itemsDir = await sqDir.getDirectoryHandle('items', { create: false });
+  } catch (_) { /* no items yet */ }
+  try {
+    claimsDir = await sqDir.getDirectoryHandle('claims', { create: false });
+  } catch (_) { /* no claims yet */ }
+
+  let activeLedgerId = getEffectiveActiveLedgerId();
+  const parsedClaims = [];
+  if (claimsDir) {
+    for await (const entry of claimsDir.values()) {
+      if (entry.kind !== 'file' || !entry.name.toLowerCase().endsWith('.json')) continue;
+      try {
+        const parsed = JSON.parse(await (await entry.getFile()).text());
+        if (!parsed || parsed.schemaVersion !== 'trackerui.queue.claim.v1') continue;
+        const tid = String(parsed.trackingUuid || '').trim().toLowerCase();
+        if (!tid) continue;
+        parsedClaims.push({ ...parsed, trackingUuid: tid });
+      } catch (_) { /* skip malformed claim */ }
+    }
+  }
+
+  const parsedItems = [];
+  if (itemsDir) {
+    for await (const entry of itemsDir.values()) {
+      if (entry.kind !== 'file' || !entry.name.toLowerCase().endsWith('.json')) continue;
+      try {
+        const parsed = JSON.parse(await (await entry.getFile()).text());
+        if (!parsed || parsed.schemaVersion !== 'trackerui.queue.item.v1') continue;
+        const tid = String(parsed.trackingUuid || '').trim().toLowerCase();
+        if (!tid) continue;
+        parsedItems.push({ ...parsed, trackingUuid: tid });
+      } catch (_) { /* skip malformed item */ }
+    }
+  }
+
+  const matchingLedgerItems = activeLedgerId
+    ? parsedItems.filter(it => !it.ledgerId || String(it.ledgerId).trim().toLowerCase() === activeLedgerId)
+    : parsedItems;
+  const mismatchedLedgerItems = activeLedgerId
+    ? parsedItems.filter(it => it.ledgerId && String(it.ledgerId).trim().toLowerCase() !== activeLedgerId)
+    : [];
+
+  sharedQueueDiscoveredMismatchLedger = null;
+  if (matchingLedgerItems.length === 0 && mismatchedLedgerItems.length > 0) {
+    const discoveredId = String(mismatchedLedgerItems[0].ledgerId || '').trim().toLowerCase();
+    if (!manifestFromDisk && UUID_REGEX.test(discoveredId)) {
+      // No local manifest file locks us to the stale cached ID; auto-sync to the live SharedQueue ledgerId
+      bindActiveProfileToLedger(discoveredId, '');
+      activeLedgerId = discoveredId;
+    } else if (UUID_REGEX.test(discoveredId)) {
+      sharedQueueDiscoveredMismatchLedger = {
+        ledgerId: discoveredId,
+        count: mismatchedLedgerItems.length
+      };
+    }
+  }
+
+  const claimsByTracking = new Map();
+  parsedClaims.forEach((c) => {
+    const cLid = String(c.ledgerId || '').trim().toLowerCase();
+    if (activeLedgerId && cLid && cLid !== activeLedgerId) return;
+    if (!claimsByTracking.has(c.trackingUuid)) claimsByTracking.set(c.trackingUuid, []);
+    claimsByTracking.get(c.trackingUuid).push(c);
+  });
+
+  const myUuid = (agentIdentity && agentIdentity.agentUuid ? agentIdentity.agentUuid : '').toLowerCase();
+  const items = [];
+  parsedItems.forEach((parsed) => {
+    const iLid = String(parsed.ledgerId || '').trim().toLowerCase();
+    if (activeLedgerId && iLid && iLid !== activeLedgerId) return;
+    const claims = claimsByTracking.get(parsed.trackingUuid) || [];
+    const winningClaim = resolveWinningClaimForQueueItem(claims, parsed);
+    const qStatus = String(parsed.queueStatus || 'open').trim().toLowerCase();
+    const isClosedQueueItem = ['closed', 'completed', 'cancelled', 'archived'].includes(qStatus);
+    const winningClaimActiveToday = winningClaim ? isClaimOwnerActiveToday(winningClaim, parsed) : false;
+    const isMine = Boolean(winningClaim && myUuid && String(winningClaim.agentUuid || '').toLowerCase() === myUuid);
+    const isAvailableToClaim = !isClosedQueueItem && (!winningClaim || (!isMine && !winningClaimActiveToday));
+
+    items.push({
+      ...parsed,
+      winningClaim,
+      winningClaimActiveToday,
+      isClosedQueueItem,
+      isAvailableToClaim,
+      allClaims: claims
+    });
+  });
+
+  const priorityRank = { Urgent: 0, High: 1, Normal: 2 };
+  items.sort((a, b) => {
+    const aClosed = a.isClosedQueueItem ? 1 : 0;
+    const bClosed = b.isClosedQueueItem ? 1 : 0;
+    if (aClosed !== bClosed) return aClosed - bClosed;
+    const aAvail = a.isAvailableToClaim ? 0 : 1;
+    const bAvail = b.isAvailableToClaim ? 0 : 1;
+    if (aAvail !== bAvail) return aAvail - bAvail;
+    const pA = priorityRank[a.priority] ?? 2;
+    const pB = priorityRank[b.priority] ?? 2;
+    if (pA !== pB) return pA - pB;
+    return (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0);
+  });
+
+  sharedQueueModalEntries = items;
+  const availableCount = items.filter(i => i.isAvailableToClaim).length;
+  updateSharedQueueCountBadge(availableCount);
+  renderSharedQueueFolderAndMismatchBanners();
+  return items;
+}
+
+function renderSharedQueueFolderAndMismatchBanners() {
+  const folderBar = document.getElementById('sharedQueueFolderBar');
+  const mismatchBar = document.getElementById('sharedQueueLedgerMismatchBar');
+  const ledgerBadge = document.getElementById('sharedQueueLedgerBadge');
+
+  if (ledgerBadge) {
+    const lid = getEffectiveActiveLedgerId();
+    const lname = getEffectiveActiveLedgerName();
+    ledgerBadge.textContent = lid ? `${lname || 'Ledger'} (${lid.slice(0, 8)}...)` : 'Folder Scope (No Ledger ID)';
+  }
+
+  if (folderBar) {
+    const src = sharedQueueResolvedSourceInfo || {};
+    if (teamRootDirHandle) {
+      folderBar.className = 'sq-folder-bar sq-folder-synced';
+      folderBar.innerHTML = `
+        <span>📂 Synced with Team Root: <strong>${escapeHtml(teamRootDirHandle.name)}</strong><code>/_SharedQueue/</code></span>
+        <button type="button" id="btnSqConnectTeamRoot" class="btn-dock-secondary btn-sm">Change Team Root...</button>
+      `;
+    } else if (cachedTeamRootDirHandle) {
+      folderBar.className = 'sq-folder-bar sq-folder-warn';
+      folderBar.innerHTML = `
+        <span>🔒 Saved Team Root <strong>${escapeHtml(cachedTeamRootDirHandle.name)}</strong> needs 1-click reconnect for LedgerUI sync.</span>
+        <button type="button" id="btnSqConnectTeamRoot" class="btn-primary btn-sm">⚡ Reconnect Team Root</button>
+      `;
+    } else if (src.sourceType === 'agent' || src.sourceType === 'supervisor') {
+      folderBar.className = 'sq-folder-bar sq-folder-warn';
+      folderBar.innerHTML = `
+        <span>⚠️ Reading local <strong>${escapeHtml(src.folderName)}</strong><code>/_SharedQueue/</code>. Connect your shared Team Root folder to sync with <code>ledgerui.aarontrent.us</code>.</span>
+        <button type="button" id="btnSqConnectTeamRoot" class="btn-primary btn-sm">🔗 Connect Team Root...</button>
+      `;
+    } else {
+      folderBar.className = 'sq-folder-bar sq-folder-warn';
+      folderBar.innerHTML = `
+        <span>📂 No <code>_SharedQueue/</code> folder connected yet. Link your shared Team Root folder to see live LedgerUI tickets.</span>
+        <button type="button" id="btnSqConnectTeamRoot" class="btn-primary btn-sm">🔗 Connect Team Root...</button>
+      `;
+    }
+  }
+
+  if (mismatchBar) {
+    if (sharedQueueDiscoveredMismatchLedger && sharedQueueDiscoveredMismatchLedger.ledgerId) {
+      const mId = sharedQueueDiscoveredMismatchLedger.ledgerId;
+      mismatchBar.style.display = 'flex';
+      mismatchBar.innerHTML = `
+        <span>⚠️ Found <strong>${sharedQueueDiscoveredMismatchLedger.count}</strong> queue item(s) belonging to Ledger <code>${escapeHtml(mId.slice(0, 8))}...</code> while this profile is bound to <code>${escapeHtml(getEffectiveActiveLedgerId().slice(0, 8) || 'none')}...</code>.</span>
+        <button type="button" id="btnSqAdoptLedger" class="btn-primary btn-sm" data-ledger-id="${escapeHtml(mId)}">🔗 Switch to Queue Ledger</button>
+      `;
+    } else {
+      mismatchBar.style.display = 'none';
+      mismatchBar.innerHTML = '';
+    }
+  }
+}
+
+function updateSharedQueueCountBadge(openCount) {
+  if (typeof sharedQueueCountBadge === 'undefined' || !sharedQueueCountBadge) return;
+  if (openCount > 0) {
+    sharedQueueCountBadge.textContent = String(openCount);
+    sharedQueueCountBadge.style.display = 'inline-flex';
+  } else {
+    sharedQueueCountBadge.style.display = 'none';
+  }
+}
+
+async function refreshSharedQueueBadgeCount() {
+  lastSharedQueueBackgroundRefreshMs = Date.now();
+  await scanSharedQueueState();
+}
+
+function formatSharedQueueTimestamp(rawIso) {
+  const ms = Date.parse(rawIso || '');
+  if (!Number.isFinite(ms)) return '';
+  return new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function renderSharedQueueModalList() {
+  renderSharedQueueFolderAndMismatchBanners();
+  const container = document.getElementById('sharedQueueListContainer');
+  const filterSel = document.getElementById('sqFilterSelect');
+  const searchEl = document.getElementById('sqSearchInput');
+  const statsEl = document.getElementById('sharedQueueStatsText');
+  if (!container) return;
+
+  const filterMode = filterSel ? filterSel.value : 'open';
+  const q = searchEl ? searchEl.value.trim().toLowerCase() : '';
+  const myUuid = (agentIdentity && agentIdentity.agentUuid ? agentIdentity.agentUuid : '').toLowerCase();
+
+  const activeEntries = sharedQueueModalEntries.filter(i => !i.isClosedQueueItem);
+  const availTotal = activeEntries.filter(i => i.isAvailableToClaim).length;
+  const activeClaimedTotal = activeEntries.length - availTotal;
+  if (statsEl) {
+    statsEl.textContent = `${availTotal} available • ${activeClaimedTotal} active today`;
+  }
+
+  const filtered = sharedQueueModalEntries.filter((item) => {
+    if (filterMode === 'open' && !item.isAvailableToClaim) return false;
+    if (filterMode === 'mine' && (item.isClosedQueueItem || !item.winningClaim || item.winningClaim.agentUuid.toLowerCase() !== myUuid)) {
+      return false;
+    }
+    if (filterMode === 'claimed_today' && (item.isClosedQueueItem || !item.winningClaim || !item.winningClaimActiveToday)) {
+      return false;
+    }
+    if (q) {
+      const p = item.payload || {};
+      const hay = [
+        p.subject, p.ticketNumber, p.brokerName, p.masterNumber,
+        p.bidderNumber, p.requestedAction, p.yardNumber, p.lotNumbers,
+        p.notes, item.trackingUuid,
+        item.winningClaim ? item.winningClaim.agentName : '',
+        item.ownerActivity ? item.ownerActivity.agentName : ''
+      ].join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="empty-table-cell">No shared queue tickets match the current filter.</div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map((item) => {
+    const p = item.payload || {};
+    const claim = item.winningClaim;
+    const isMine = Boolean(claim && myUuid && claim.agentUuid.toLowerCase() === myUuid);
+    const prio = item.priority || 'Normal';
+    const prioClass = prio === 'Urgent' ? 'badge-overdue' : (prio === 'High' ? 'badge-pending' : 'badge-progress');
+
+    let claimBadge = '<span class="badge badge-new">Open</span>';
+    let actionBtn = '';
+
+    if (item.isClosedQueueItem) {
+      claimBadge = `<span class="badge badge-complete">${escapeHtml(item.queueStatus || 'Closed')}</span>`;
+    } else if (!claim) {
+      actionBtn = `<button type="button" class="btn-primary btn-sm sq-claim-btn" data-sq-claim="${escapeHtml(item.trackingUuid)}">⚡ Claim to Active Tab</button>`;
+    } else if (isMine) {
+      claimBadge = '<span class="badge badge-complete">Claimed by You</span>';
+      actionBtn = `<button type="button" class="btn-dock-secondary btn-sm sq-release-btn" data-sq-release="${escapeHtml(item.trackingUuid)}">↩️ Release Claim</button>`;
+    } else if (!item.winningClaimActiveToday) {
+      const claimDateLbl = formatSharedQueueTimestamp(claim.claimedAt) || 'prior day';
+      claimBadge = `<span class="badge badge-pending" title="Claimed ${escapeHtml(claimDateLbl)} — owner not active today">Claimed by ${escapeHtml(claim.agentName || claim.agentUuid.slice(0, 8))} (Inactive Today)</span>`;
+      actionBtn = `<button type="button" class="btn-primary btn-sm sq-claim-btn" data-sq-claim="${escapeHtml(item.trackingUuid)}">⚡ Claim to Active Tab</button>`;
+    } else {
+      claimBadge = `<span class="badge badge-waiting">Claimed Today by ${escapeHtml(claim.agentName || claim.agentUuid.slice(0, 8))}</span>`;
+      actionBtn = `<button type="button" class="btn-dock-secondary btn-sm sq-claim-btn sq-takeover-btn" data-sq-claim="${escapeHtml(item.trackingUuid)}" data-sq-takeover="true" title="Take over this ticket from an active teammate">⚡ Claim Anyway</button>`;
+    }
+
+    const ownerAct = item.ownerActivity;
+    const ownerHint = (ownerAct && ownerAct.agentName)
+      ? `Prior owner: <strong>${escapeHtml(ownerAct.agentName)}</strong>${ownerAct.agentLatestSeenDate ? ` (Last seen ${escapeHtml(ownerAct.agentLatestSeenDate)})` : ''}`
+      : '';
+
+    const metaParts = [
+      p.ticketNumber ? `Ticket: <strong>${escapeHtml(p.ticketNumber)}</strong>` : '',
+      p.brokerName ? `Broker: <strong>${escapeHtml(p.brokerName)}</strong>` : '',
+      p.masterNumber ? `Master: <strong>${escapeHtml(p.masterNumber)}</strong>` : '',
+      p.bidderNumber ? `Bidder: <strong>${escapeHtml(p.bidderNumber)}</strong>` : '',
+      p.requestedAction ? `Action: <strong>${escapeHtml(p.requestedAction)}</strong>` : '',
+      p.yardNumber ? `Yard: <strong>${escapeHtml(p.yardNumber)}</strong>` : '',
+      p.lotNumbers ? `Lot(s): <strong>${escapeHtml(p.lotNumbers)}</strong>` : '',
+      ownerHint
+    ].filter(Boolean).join(' &bull; ');
+
+    const createdStr = formatSharedQueueTimestamp(item.createdAt);
+
+    return `
+      <div class="sq-item-card${item.isClosedQueueItem ? ' sq-item-closed' : ''}">
+        <div class="sq-item-top">
+          <div class="sq-item-title-row">
+            <span class="badge ${prioClass}">${escapeHtml(prio)}</span>
+            ${claimBadge}
+            <strong class="sq-item-subject">${escapeHtml(p.subject || '(No Subject)')}</strong>
+          </div>
+          <div class="sq-item-actions">${actionBtn}</div>
+        </div>
+        ${metaParts ? `<div class="sq-item-meta">${metaParts}</div>` : ''}
+        ${p.notes ? `<div class="sq-item-notes">${escapeHtml(p.notes)}</div>` : ''}
+        <div class="sq-item-footer">
+          <span>ID: <code>${escapeHtml(item.trackingUuid.slice(0, 8))}...</code></span>
+          <span>Posted by ${escapeHtml((item.createdBy && item.createdBy.actorName) || 'Team')} (${escapeHtml((item.createdBy && item.createdBy.sourceApp) || 'TrackerUI')})${createdStr ? ` • ${escapeHtml(createdStr)}` : ''}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function openSharedQueueModal() {
+  closeToolsMenu();
+  const modal = document.getElementById('sharedQueueModal');
+  if (!modal) return;
+  modal.classList.add('open');
+  renderSharedQueueFolderAndMismatchBanners();
+  const container = document.getElementById('sharedQueueListContainer');
+  if (container) {
+    container.innerHTML = `<div class="empty-table-cell">Scanning _SharedQueue/...</div>`;
+  }
+  await scanSharedQueueState();
+  renderSharedQueueModalList();
+}
+
+async function claimSharedQueueItemToActiveTab(trackingUuid, { takeover = false } = {}) {
+  if (!workbook || !workingFileHandle) {
+    return showModalAlert({
+      title: 'Open a Workbook First',
+      message: 'Please select an active monthly workbook and daily tab before claiming a queue ticket.'
+    });
+  }
+  const targetSheetName = sheetSelect && sheetSelect.value && DATE_TAB_REGEX.test(sheetSelect.value)
+    ? sheetSelect.value
+    : (dateSheets[0] || '');
+  if (!targetSheetName) {
+    return showModalAlert({
+      title: 'No Daily Tab Available',
+      message: 'Create or select an MM-DD-YYYY daily tab first before claiming a ticket.'
+    });
+  }
+
+  const item = sharedQueueModalEntries.find(i => i.trackingUuid === trackingUuid);
+  if (!item) return;
+
+  if (takeover && item.winningClaim) {
+    const ownerName = item.winningClaim.agentName || item.winningClaim.agentUuid.slice(0, 8);
+    const okTakeover = await showModalConfirm({
+      title: '⚡ Take Over Active Ticket?',
+      badge: ownerName,
+      message:
+        `"${(item.payload && item.payload.subject) || trackingUuid.slice(0, 8)}" was claimed today by ${ownerName}.\n\n` +
+        `Claiming anyway will transfer active ownership to you and import the ticket into "${targetSheetName}".`,
+      confirmText: '⚡ Claim Anyway'
+    });
+    if (!okTakeover) return;
+  }
+
+  const sqDir = await resolveSharedQueueDirHandle({ create: true, allowPromptCachedTeamRoot: true });
+  if (!sqDir) {
+    return showModalAlert({
+      title: 'Team Root Folder Required',
+      message: 'Please connect your Team Root folder first so your claim receipt writes to the shared _SharedQueue/ directory.'
+    });
+  }
+  const claimsDir = await sqDir.getDirectoryHandle('claims', { create: true });
+
+  const myUuid = (agentIdentity && UUID_REGEX.test(agentIdentity.agentUuid || ''))
+    ? agentIdentity.agentUuid.toLowerCase()
+    : generateTrackingGuid();
+  const myName = (agentIdentity && agentIdentity.agentName) || 'Agent';
+  const nowIso = new Date().toISOString();
+
+  const claimPayload = {
+    schemaVersion: 'trackerui.queue.claim.v1',
+    ledgerId: getEffectiveActiveLedgerId() || item.ledgerId || '',
+    trackingUuid,
+    agentUuid: myUuid,
+    agentName: myName,
+    claimedAt: nowIso,
+    claimState: 'claimed',
+    takeover: Boolean(takeover),
+    targetWorkbook: workingFileHandle.name,
+    targetSheet: targetSheetName,
+    ownerActivity: {
+      agentUuid: myUuid,
+      agentName: myName,
+      agentLatestSeenDate: targetSheetName,
+      lastAccessedAt: nowIso
+    }
+  };
+
+  const fh = await claimsDir.getFileHandle(`${trackingUuid}__${myUuid}.json`, { create: true });
+  const writable = await fh.createWritable();
+  await writable.write(JSON.stringify(claimPayload, null, 2));
+  await writable.close();
+
+  // Re-verify winner across any concurrent claims; offer 1-click takeover on simultaneous same-day race
+  await scanSharedQueueState();
+  const refreshed = sharedQueueModalEntries.find(i => i.trackingUuid === trackingUuid);
+  if (refreshed && refreshed.winningClaim && refreshed.winningClaim.agentUuid.toLowerCase() !== myUuid) {
+    renderSharedQueueModalList();
+    if (!takeover) {
+      const winnerName = refreshed.winningClaim.agentName || refreshed.winningClaim.agentUuid.slice(0, 8);
+      const forceClaim = await showModalConfirm({
+        title: 'Ticket Claimed Simultaneously',
+        badge: winnerName,
+        message:
+          `${winnerName} claimed this ticket slightly earlier.\n\n` +
+          `Would you like to leave it with ${winnerName}, or take it over anyway?`,
+        confirmText: '⚡ Claim Anyway (Take Over)',
+        cancelText: 'Leave with Teammate'
+      });
+      if (forceClaim) {
+        return await claimSharedQueueItemToActiveTab(trackingUuid, { takeover: true });
+      }
+    }
+    return;
+  }
+
+  await loadWorkbookFromDisk(targetSheetName, { skipStagedRecoveryCheck: true });
+  const ws = workbook.getWorksheet(targetSheetName);
+  if (!ws) return;
+  const colMap = getWorksheetColumnMap(ws);
+  ws.getColumn(colMap.trackingCol).hidden = true;
+
+  const p = item.payload || {};
+  const inProgressLabel = typeof resolveInProgressStatusLabel === 'function'
+    ? resolveInProgressStatusLabel()
+    : 'In Progress';
+
+  const priorNotesList = allRows
+    .filter(r => r.key && r.key.toLowerCase() === trackingUuid && r.notes && r.notes.trim())
+    .map(r => r.notes.trim());
+  const incomingNote = String(p.notes || '').trim();
+  const mergedQueueNotes = typeof mergeNotesChronologically === 'function'
+    ? mergeNotesChronologically([...priorNotesList, incomingNote].filter(Boolean))
+    : [priorNotesList[priorNotesList.length - 1], incomingNote].filter(Boolean).join('\n');
+
+  const existingRowMatch = allRows.find(
+    r => r.sheetName === targetSheetName && r.key && r.key.toLowerCase() === trackingUuid
+  );
+
+  if (existingRowMatch) {
+    const excelRow = ws.getRow(existingRowMatch.rowNumber);
+    writeItemToWorksheetRow(excelRow, existingRowMatch.rowNumber, {
+      subject: existingRowMatch.subject || p.subject || '',
+      ticket: (existingRowMatch.ticket || p.ticketNumber || '').toUpperCase(),
+      broker: existingRowMatch.broker || p.brokerName || '',
+      master: (existingRowMatch.master || p.masterNumber || '').toUpperCase(),
+      bidder: (existingRowMatch.bidder || p.bidderNumber || '').toUpperCase(),
+      action: existingRowMatch.action || p.requestedAction || '',
+      yard: (existingRowMatch.yard || p.yardNumber || '').toUpperCase(),
+      lots: existingRowMatch.lots || p.lotNumbers || '',
+      notes: mergedQueueNotes || existingRowMatch.notes || '',
+      status: (existingRowMatch.status && !isCompletedStatus(existingRowMatch.status) && existingRowMatch.status.toLowerCase() !== 'new')
+        ? existingRowMatch.status
+        : (p.status && p.status.toLowerCase() !== 'new' ? p.status : inProgressLabel),
+      key: trackingUuid,
+      customValues: { ...(p.customValues || {}), ...(existingRowMatch.customValues || {}) }
+    }, colMap);
+  } else {
+    const nextRowNum = getNextEmptyRow(ws);
+    const excelRow = ws.getRow(nextRowNum);
+    writeItemToWorksheetRow(excelRow, nextRowNum, {
+      subject: p.subject || '',
+      ticket: (p.ticketNumber || '').toUpperCase(),
+      broker: p.brokerName || '',
+      master: (p.masterNumber || '').toUpperCase(),
+      bidder: (p.bidderNumber || '').toUpperCase(),
+      action: p.requestedAction || '',
+      yard: (p.yardNumber || '').toUpperCase(),
+      lots: p.lotNumbers || '',
+      notes: mergedQueueNotes || incomingNote,
+      status: p.status && p.status.toLowerCase() !== 'new' ? p.status : inProgressLabel,
+      key: trackingUuid,
+      customValues: p.customValues || null
+    }, colMap);
+  }
+
+  if (typeof recordRowLastAccessed === 'function') {
+    recordRowLastAccessed(trackingUuid);
+  }
+
+  const saveResult = await saveWorkbookToDisk();
+  if (saveResult) {
+    await loadWorkbookFromDisk(targetSheetName, {
+      skipStagedRecoveryCheck: true,
+      preserveStatus: saveResult === 'mirror-locked'
+    });
+  }
+  await scanSharedQueueState();
+  renderSharedQueueModalList();
+  showToast(`⚡ Claimed "${p.subject || trackingUuid.slice(0, 8)}" into ${targetSheetName}!`, 'success');
+}
+
+async function releaseSharedQueueItemClaim(trackingUuid) {
+  const sqDir = await resolveSharedQueueDirHandle({ create: false, allowPromptCachedTeamRoot: true });
+  if (!sqDir) return;
+  try {
+    const claimsDir = await sqDir.getDirectoryHandle('claims', { create: false });
+    const myUuid = (agentIdentity && agentIdentity.agentUuid ? agentIdentity.agentUuid : '').toLowerCase();
+    const fh = await claimsDir.getFileHandle(`${trackingUuid}__${myUuid}.json`, { create: true });
+    const releasePayload = {
+      schemaVersion: 'trackerui.queue.claim.v1',
+      ledgerId: getEffectiveActiveLedgerId(),
+      trackingUuid,
+      agentUuid: myUuid,
+      agentName: (agentIdentity && agentIdentity.agentName) || 'Agent',
+      claimedAt: new Date().toISOString(),
+      claimState: 'released'
+    };
+    const writable = await fh.createWritable();
+    await writable.write(JSON.stringify(releasePayload, null, 2));
+    await writable.close();
+    await scanSharedQueueState();
+    renderSharedQueueModalList();
+    showToast('Returned ticket back to the Open Shared Queue.', 'info');
+  } catch (err) {
+    showToast('Could not release claim: ' + err.message, 'danger');
+  }
+}
+
+async function publishExistingRequestToSharedQueue(seedItem) {
+  if (!seedItem || !seedItem.key) return false;
+  const sqDir = await resolveSharedQueueDirHandle({ create: true, allowPromptCachedTeamRoot: true });
+  if (!sqDir) {
+    await showModalAlert({
+      title: 'Team Root Folder Required',
+      message: 'Please connect your Team Root or Agent folder before sending a request to _SharedQueue/.'
+    });
+    return false;
+  }
+
+  const history = typeof findTicketHistoryEntries === 'function' ? findTicketHistoryEntries(seedItem) : [seedItem];
+  const latest = history[history.length - 1] || seedItem;
+  const trackingUuid = String(latest.key || seedItem.key).trim().toLowerCase();
+
+  const promptRes = await showModalPrompt({
+    title: '📤 Send Request to Shared Queue',
+    badge: latest.ticket ? `Ticket #${latest.ticket}` : `${trackingUuid.slice(0, 8)}...`,
+    message:
+      `Publish "${latest.subject || 'Untitled Request'}" to _SharedQueue/ so teammates or LedgerUI can reassign or claim it.\n\n` +
+      `Your immutable Tracking ID (${trackingUuid.slice(0, 8)}...) will be preserved across tabs.`,
+    selectLabel: 'Queue Priority',
+    selectOptions: [
+      { value: 'Normal', label: 'Normal Priority' },
+      { value: 'High', label: 'High Priority' },
+      { value: 'Urgent', label: 'Urgent Priority' }
+    ],
+    defaultSelectValue: 'Normal',
+    inputLabel: 'Optional Handoff Note (appended to queue copy)',
+    defaultValue: '',
+    placeholder: 'e.g., Out today — please follow up with yard',
+    confirmText: '📤 Send to Shared Queue',
+    allowEmpty: true
+  });
+  if (promptRes === null) return false;
+
+  const handoffNote = String(typeof promptRes === 'object' ? promptRes.value : promptRes || '').trim();
+  const priority = (typeof promptRes === 'object' && promptRes.selectValue) ? promptRes.selectValue : 'Normal';
+
+  const allHistoryNotes = history
+    .filter(h => h.notes && h.notes.trim())
+    .map(h => h.notes.trim());
+  if (handoffNote) {
+    const stamped = typeof formatCurrentTimestampPrefix === 'function'
+      ? `${formatCurrentTimestampPrefix()} [Handoff] ${handoffNote}`
+      : `[Handoff] ${handoffNote}`;
+    allHistoryNotes.push(stamped);
+  }
+  const mergedNotes = typeof mergeNotesChronologically === 'function'
+    ? mergeNotesChronologically(allHistoryNotes)
+    : allHistoryNotes.join('\n');
+
+  const myUuid = (agentIdentity && UUID_REGEX.test(agentIdentity.agentUuid || ''))
+    ? agentIdentity.agentUuid.toLowerCase()
+    : generateTrackingGuid();
+  const myName = (agentIdentity && agentIdentity.agentName) || 'Agent';
+  const nowIso = new Date().toISOString();
+  const accessedMs = typeof getRowLastAccessedMs === 'function' ? getRowLastAccessedMs(trackingUuid) : 0;
+
+  const itemPayload = {
+    schemaVersion: 'trackerui.queue.item.v1',
+    ledgerId: getEffectiveActiveLedgerId(),
+    trackingUuid,
+    createdAt: nowIso,
+    createdBy: {
+      actorUuid: myUuid,
+      actorName: myName,
+      sourceApp: 'TrackerUI'
+    },
+    priority,
+    queueStatus: 'Open',
+    ownerActivity: {
+      agentUuid: myUuid,
+      agentName: myName,
+      agentLatestSeenDate: latest.sheetName || '',
+      lastAccessedAt: accessedMs > 0 ? new Date(accessedMs).toISOString() : nowIso
+    },
+    payload: {
+      parentTrackingUuid: null,
+      subject: latest.subject || '',
+      ticketNumber: (latest.ticket || '').toUpperCase(),
+      masterTicketNumber: '',
+      subTicketNumbers: [],
+      brokerName: latest.broker || '',
+      masterNumber: (latest.master || '').toUpperCase(),
+      bidderNumber: (latest.bidder || '').toUpperCase(),
+      requestedAction: latest.action || '',
+      yardNumber: (latest.yard || '').toUpperCase(),
+      lotNumbers: latest.lots || '',
+      notes: mergedNotes || latest.notes || '',
+      status: latest.status || 'In Progress',
+      customValues: latest.customValues || {}
+    }
+  };
+
+  try {
+    const itemsDir = await sqDir.getDirectoryHandle('items', { create: true });
+    const fh = await itemsDir.getFileHandle(`${trackingUuid}.json`, { create: true });
+    const writable = await fh.createWritable();
+    await writable.write(JSON.stringify(itemPayload, null, 2));
+    await writable.close();
+
+    // Release any existing claim held by this agent so the ticket immediately shows as Open
+    try {
+      const claimsDir = await sqDir.getDirectoryHandle('claims', { create: false });
+      const claimName = `${trackingUuid}__${myUuid}.json`;
+      await claimsDir.getFileHandle(claimName, { create: false });
+      const claimFh = await claimsDir.getFileHandle(claimName, { create: true });
+      const claimWritable = await claimFh.createWritable();
+      await claimWritable.write(JSON.stringify({
+        schemaVersion: 'trackerui.queue.claim.v1',
+        ledgerId: getEffectiveActiveLedgerId(),
+        trackingUuid,
+        agentUuid: myUuid,
+        agentName: myName,
+        claimedAt: nowIso,
+        claimState: 'released'
+      }, null, 2));
+      await claimWritable.close();
+    } catch (_) { /* no prior local claim */ }
+
+    await scanSharedQueueState();
+    if (document.getElementById('sharedQueueModal')?.classList.contains('open')) {
+      renderSharedQueueModalList();
+    }
+    showToast(`📤 Sent "${latest.subject || trackingUuid.slice(0, 8)}" to _SharedQueue/.`, 'success');
+    return true;
+  } catch (err) {
+    await showModalAlert({
+      title: 'Could Not Send to Shared Queue',
+      message: err.message,
+      variant: 'danger'
+    });
+    return false;
+  }
+}
+
+function wireSharedQueueModalEvents() {
+  const modal = document.getElementById('sharedQueueModal');
+  if (!modal) return;
+  const closeBtn = document.getElementById('btnCloseSharedQueue');
+  const refreshBtn = document.getElementById('btnRefreshSharedQueue');
+  const togglePostBtn = document.getElementById('btnToggleSqPostForm');
+  const cancelPostBtn = document.getElementById('btnCancelSqPost');
+  const postForm = document.getElementById('sharedQueuePostForm');
+  const filterSel = document.getElementById('sqFilterSelect');
+  const searchEl = document.getElementById('sqSearchInput');
+  const listContainer = document.getElementById('sharedQueueListContainer');
+
+  if (typeof btnOpenSharedQueue !== 'undefined' && btnOpenSharedQueue) {
+    btnOpenSharedQueue.addEventListener('click', openSharedQueueModal);
+  }
+  if (typeof menuOpenSharedQueue !== 'undefined' && menuOpenSharedQueue) {
+    menuOpenSharedQueue.addEventListener('click', openSharedQueueModal);
+  }
+  if (closeBtn) closeBtn.addEventListener('click', () => modal.classList.remove('open'));
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.classList.remove('open');
+  });
+
+  // Banner action delegation (Connect Team Root & Switch Ledger ID)
+  modal.addEventListener('click', async (e) => {
+    if (e.target.closest('#btnSqConnectTeamRoot')) {
+      if (typeof connectExistingTeamRootFolderInteractive === 'function') {
+        await connectExistingTeamRootFolderInteractive({ fromQueueModal: true });
+      }
+      return;
+    }
+    const adoptBtn = e.target.closest('#btnSqAdoptLedger');
+    if (adoptBtn && adoptBtn.dataset.ledgerId) {
+      bindActiveProfileToLedger(adoptBtn.dataset.ledgerId, '');
+      await scanSharedQueueState();
+      renderSharedQueueModalList();
+      showToast(`Linked profile to Ledger ${adoptBtn.dataset.ledgerId.slice(0, 8)}...`, 'success');
+    }
+  });
+
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', async () => {
+      if (sharedQueueScanningInFlight) return;
+      sharedQueueScanningInFlight = true;
+      try {
+        await scanSharedQueueState();
+        renderSharedQueueModalList();
+      } finally {
+        sharedQueueScanningInFlight = false;
+      }
+    });
+  }
+  if (togglePostBtn && postForm) {
+    togglePostBtn.addEventListener('click', () => {
+      const isHidden = postForm.style.display === 'none';
+      postForm.style.display = isHidden ? 'block' : 'none';
+      if (isHidden) {
+        const subjEl = document.getElementById('sqSubject');
+        if (subjEl) setTimeout(() => subjEl.focus(), 30);
+      }
+    });
+  }
+  if (cancelPostBtn && postForm) {
+    cancelPostBtn.addEventListener('click', () => {
+      postForm.reset();
+      postForm.style.display = 'none';
+    });
+  }
+  if (filterSel) filterSel.addEventListener('change', renderSharedQueueModalList);
+  if (searchEl) searchEl.addEventListener('input', renderSharedQueueModalList);
+
+  const sqBrokerEl = document.getElementById('sqBroker');
+  const sqMasterEl = document.getElementById('sqMaster');
+  const sqYardEl = document.getElementById('sqYard');
+  if (sqBrokerEl && sqMasterEl) {
+    const syncSqBroker = () => {
+      if (typeof applyBrokerAutoFillToPair === 'function') {
+        applyBrokerAutoFillToPair(sqBrokerEl, sqMasterEl);
+      }
+    };
+    const syncSqMaster = () => {
+      if (typeof applyMasterReverseAutoFillToPair === 'function') {
+        applyMasterReverseAutoFillToPair(sqMasterEl, sqBrokerEl);
+      }
+    };
+    sqBrokerEl.addEventListener('change', syncSqBroker);
+    sqBrokerEl.addEventListener('blur', syncSqBroker);
+    sqMasterEl.addEventListener('change', syncSqMaster);
+    sqMasterEl.addEventListener('blur', syncSqMaster);
+  }
+  if (sqYardEl) {
+    sqYardEl.addEventListener('change', () => {
+      if (typeof resolveYardValueFromTypedInput === 'function') {
+        const resolved = resolveYardValueFromTypedInput(sqYardEl.value);
+        if (resolved && resolved !== sqYardEl.value) sqYardEl.value = resolved;
+      }
+    });
+  }
+
+  if (postForm) {
+    postForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const sqDir = await resolveSharedQueueDirHandle({ create: true, allowPromptCachedTeamRoot: true });
+      if (!sqDir) {
+        return showModalAlert({
+          title: 'Folder Not Connected',
+          message: 'Please connect your Team Root or Agent folder before posting to _SharedQueue/.'
+        });
+      }
+      const itemsDir = await sqDir.getDirectoryHandle('items', { create: true });
+      const trackingUuid = generateTrackingGuid();
+      const subject = String(document.getElementById('sqSubject')?.value || '').trim();
+      if (!subject) return;
+
+      let ticketNum = String(document.getElementById('sqTicket')?.value || '').trim().toUpperCase();
+      if (!ticketNum && typeof extractTicketsFromSubject === 'function') {
+        const extracted = extractTicketsFromSubject(subject);
+        if (extracted && extracted.length > 0) {
+          ticketNum = extracted.join(', ').toUpperCase();
+        }
+      }
+      let yardVal = String(document.getElementById('sqYard')?.value || '').trim().toUpperCase();
+      if (yardVal && typeof resolveYardValueFromTypedInput === 'function') {
+        yardVal = String(resolveYardValueFromTypedInput(yardVal) || yardVal).toUpperCase();
+      }
+
+      const payload = {
+        schemaVersion: 'trackerui.queue.item.v1',
+        ledgerId: getEffectiveActiveLedgerId(),
+        trackingUuid,
+        createdAt: new Date().toISOString(),
+        createdBy: {
+          actorUuid: (agentIdentity && agentIdentity.agentUuid) || generateTrackingGuid(),
+          actorName: (agentIdentity && agentIdentity.agentName) || 'Agent',
+          sourceApp: 'TrackerUI'
+        },
+        priority: document.getElementById('sqPriority')?.value || 'Normal',
+        queueStatus: 'Open',
+        payload: {
+          parentTrackingUuid: null,
+          subject,
+          ticketNumber: ticketNum,
+          masterTicketNumber: '',
+          subTicketNumbers: [],
+          brokerName: String(document.getElementById('sqBroker')?.value || '').trim(),
+          masterNumber: String(document.getElementById('sqMaster')?.value || '').trim().toUpperCase(),
+          bidderNumber: String(document.getElementById('sqBidder')?.value || '').trim().toUpperCase(),
+          requestedAction: String(document.getElementById('sqAction')?.value || '').trim(),
+          yardNumber: yardVal,
+          lotNumbers: String(document.getElementById('sqLots')?.value || '').trim(),
+          notes: String(document.getElementById('sqNotes')?.value || '').trim(),
+          status: 'New',
+          customValues: {}
+        }
+      };
+
+      const fh = await itemsDir.getFileHandle(`${trackingUuid}.json`, { create: true });
+      const writable = await fh.createWritable();
+      await writable.write(JSON.stringify(payload, null, 2));
+      await writable.close();
+
+      postForm.reset();
+      postForm.style.display = 'none';
+      await scanSharedQueueState();
+      renderSharedQueueModalList();
+      showToast(`📤 Published "${subject}" to _SharedQueue/.`, 'success');
+    });
+  }
+
+  if (listContainer) {
+    listContainer.addEventListener('click', async (e) => {
+      const claimBtn = e.target.closest('.sq-claim-btn');
+      if (claimBtn && claimBtn.dataset.sqClaim) {
+        const isTakeover = claimBtn.dataset.sqTakeover === 'true';
+        await claimSharedQueueItemToActiveTab(claimBtn.dataset.sqClaim, { takeover: isTakeover });
+        return;
+      }
+      const releaseBtn = e.target.closest('.sq-release-btn');
+      if (releaseBtn && releaseBtn.dataset.sqRelease) {
+        await releaseSharedQueueItemClaim(releaseBtn.dataset.sqRelease);
+      }
+    });
+  }
+
+  // Lightweight background refresh of the queue badge when returning to the window
+  const triggerThrottledQueueRefresh = () => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!teamRootDirHandle && !parentDirHandle && !supervisorDirHandle) return;
+    if (Date.now() - sharedQueueLastBackgroundRefreshMs < 15000) return;
+    if (sharedQueueScanningInFlight) return;
+    refreshSharedQueueBadgeCount().catch(() => {});
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', triggerThrottledQueueRefresh);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', triggerThrottledQueueRefresh);
+  }
+}
+wireSharedQueueModalEvents();
+
+// --- Quick Export Current View (.csv) (UTF-8 BOM, RFC-4180) ---
+function escapeCsvCellValue(val) {
+  const str = String(val === null || val === undefined ? '' : val);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function exportCurrentTrackerViewToCsv() {
+  closeToolsMenu();
+  const rowsToExport = (Array.isArray(currentlyVisibleRows) && currentlyVisibleRows.length > 0)
+    ? currentlyVisibleRows
+    : (Array.isArray(allRows) ? allRows : []);
+
+  if (rowsToExport.length === 0) {
+    return showModalAlert({
+      title: 'Nothing to Export',
+      message: 'There are no request rows in the current view to export to CSV.'
+    });
+  }
+
+  const isCustomSchema = Boolean(activeSchemaConfig && !activeSchemaConfig.isStandardSchema && activeSchemaConfig.columns.length > 0);
+  let headers = [];
+  let rowMapper = null;
+
+  if (isCustomSchema) {
+    const visibleCols = activeSchemaConfig.columns.filter(c => c.visibleInTable !== false);
+    headers = ['Sheet Date', ...visibleCols.map(c => c.label || c.header), 'Tracking ID'];
+    rowMapper = (item) => {
+      const vals = visibleCols.map((col) => {
+        if (item.customValues && Object.prototype.hasOwnProperty.call(item.customValues, `col_${col.colIndex}`)) {
+          return item.customValues[`col_${col.colIndex}`];
+        }
+        return '';
+      });
+      return [item.sheetName || '', ...vals, item.key || ''];
+    };
+  } else {
+    headers = [
+      'Sheet Date', 'Subject', 'Ticket Number', 'Broker Name', 'Master #', 'Bidder #',
+      'Requested Action', 'Yard #', 'Lot Numbers', 'Action Notes', 'Request Status', 'Tracking ID'
+    ];
+    rowMapper = (item) => [
+      item.sheetName || '',
+      item.subject || '',
+      item.ticket || '',
+      item.broker || '',
+      item.master || '',
+      item.bidder || '',
+      item.action || '',
+      item.yard || '',
+      item.lots || '',
+      item.notes || '',
+      typeof getEffectiveItemStatus === 'function' ? getEffectiveItemStatus(item) : (item.status || ''),
+      item.key || ''
+    ];
+  }
+
+  const csvLines = [
+    headers.map(escapeCsvCellValue).join(','),
+    ...rowsToExport.map(item => rowMapper(item).map(escapeCsvCellValue).join(','))
+  ];
+  const csvContent = '\uFEFF' + csvLines.join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const baseSlug = workingFileHandle ? buildWorkbookSlug(workingFileHandle.name) : 'tracker-export';
+  a.href = url;
+  a.download = `${baseSlug}-${getTodayFormatted()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  showToast(`📊 Exported ${rowsToExport.length} row(s) to CSV.`, 'success');
+}
+
+if (typeof btnExportCurrentViewCsv !== 'undefined' && btnExportCurrentViewCsv) {
+  btnExportCurrentViewCsv.addEventListener('click', exportCurrentTrackerViewToCsv);
+}

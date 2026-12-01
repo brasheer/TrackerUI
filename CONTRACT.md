@@ -205,11 +205,11 @@ Written by either **LedgerUI** or **TrackerUI** to publish an unassigned request
 
 ### 3.4 Shared Request Queue Claim (`_SharedQueue/claims/<trackingUuid>__<agentUuid>.json`) — `trackerui.queue.claim.v1`
 Written by **TrackerUI** when an agent claims a queued item and imports it into their active daily tab.
-- **Deterministic Conflict Resolution**: If two agents claim the same `trackingUuid` inside the same OneDrive sync window, both TrackerUI and LedgerUI resolve the winner deterministically by:
+- **Zero-Friction Out-Sick & Takeover Claim Resolution**:
   1. Active claims (`claimState === "claimed"`) only (ignoring `"released"` claims).
-  2. Earliest ISO-8601 `claimedAt` timestamp.
-  3. Lexicographically smallest `agentUuid` tiebreaker.
-- If an agent loses a race on the next sync check, TrackerUI surfaces a clear notice so they can remove/reconcile the duplicate row.
+  2. **Active-Today Priority**: If an existing owner's `ownerActivity.agentLatestSeenDate` / `lastSeenDate` / `lastAccessedAt` or an existing claim's `claimedAt` does not match today's calendar date (e.g., an agent is out sick), any agent can claim the item today with zero friction; today's claim automatically supersedes stale prior-day claims.
+  3. **Explicit Takeover (`"takeover": true`)**: If another agent *is* active today, TrackerUI renders **`⚡ Claim Anyway`** (`takeover: true`), which supersedes earlier claims by latest `claimedAt` timestamp without blocking the agent.
+  4. **Same-Day Simultaneous Tiebreaker**: Among non-takeover claims made on the same day, earliest ISO-8601 `claimedAt` + lexicographically smallest `agentUuid` resolves simultaneous double-clicks (offering a 1-click **`⚡ Claim Anyway`** confirmation).
 
 ```json
 {

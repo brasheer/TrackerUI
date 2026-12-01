@@ -7,35 +7,35 @@ This document maintains the roadmap, feature requests, planned enhancements, and
 ## 1. Planned Enhancements & Active Backlog (📋 Planned)
 
 ### 💾 Queue #4 — JSON View-Only Mirrors, Shared Request Queue, Chrome-Wipe Recovery & CSV Export (**LedgerUI** Appliance)
-- **Status**: ⏳ Partially Implemented *(TrackerUI Client Side Implemented in `v1.21.0`; Standalone **LedgerUI** Repo at `Projects/LedgerUI` Queued Next)*
+- **Status**: ⏳ Partially Implemented *(TrackerUI Client Side & `v1.23.0` Zero-Friction Queue Sync Implemented; **LedgerUI** Hosted at `ledgerui.aarontrent.us`)*
 - **Proposal**:
   - **Explicit Ledger Binding (`ledgerId` UUIDv4 via `_Config/ledger-manifest.json`)**: ✅ Implemented in `v1.21.0` (TrackerUI side)
     - Bind TrackerUI profiles and workbooks explicitly to a `ledgerId` (stored in `_Config/ledger-manifest.json`, `_Config/trackerui-config.json`, per-profile settings, and the hidden `TrackerConfig` sheet) rather than relying solely on directory paths. LedgerUI validates `payload.ledgerId === activeLedgerId` on ingestion.
   - **Per-Agent, Per-Workbook `.json` View-Only Mirrors (`_ViewOnly_JSON/mirror_<agentUuid>__<workbookSlug>.json`)**: ✅ Implemented in `v1.21.0` (TrackerUI side)
     - Auto-write fast (~2–10ms), lock-free `.json` mirrors (`trackerui.mirror.v1`) on every save when linked to a `ledgerId`, containing deduplicated `records[]` (latest fields, aggregated chronological notes, `carryCount`, `overdueMetrics`, `lastAccessedAt`, custom schema values) **plus** a compact per-record `timeline[]` so multiple months and department profiles coexist without overwriting each other.
     - Keep `(VIEW ONLY).xlsx` ON by default during migration with a per-profile **"Legacy Excel Mirror"** toggle so teams can disable it once **LedgerUI** is live.
-  - **Conflict-Free Shared Request Queue (`_SharedQueue/`)**: ✅ Implemented in `v1.21.0` (TrackerUI side)
-    - Both **LedgerUI** and **TrackerUI** can post unassigned tickets to `_SharedQueue/items/<trackingUuid>.json` (`trackerui.queue.item.v1`).
-    - Agents claim tickets in **TrackerUI** via `_SharedQueue/claims/<trackingUuid>__<agentUuid>.json` (`trackerui.queue.claim.v1`), importing the row into their active daily tab (resolved deterministically by earliest `claimedAt` + `agentUuid` tiebreaker).
+  - **Conflict-Free Shared Request Queue (`_SharedQueue/`)**: ✅ Implemented in `v1.21.0` & Upgraded in `v1.23.0`
+    - Both **LedgerUI** (`ledgerui.aarontrent.us`) and **TrackerUI** post/return unassigned tickets to `_SharedQueue/items/<trackingUuid>.json` (`trackerui.queue.item.v1`), including `📤 Send to Queue` directly from existing TrackerUI requests.
+    - Agents claim tickets in **TrackerUI** via `_SharedQueue/claims/<trackingUuid>__<agentUuid>.json` (`trackerui.queue.claim.v1`), using zero-friction Active-Today Priority (stale prior-day out-sick claims yield automatically; active-today claims offer `⚡ Claim Anyway` with `takeover: true`) and duplicate-safe row merging into the active daily tab.
   - **Private Browser State NoSQL JSON Export/Restore (`Agents/<AgentName>/_State/state_<agentUuid>.json`)**: ✅ Implemented in `v1.21.0`
     - Auto-snapshot `localStorage` + `IndexedDB` metadata (`trackerui.state.v1`) on config/save changes with automated plain-English wipe-recovery detection on folder connect and manual 1-click **Restore Settings from `_State/`**.
-  - **CSV & XLSX Export Options**: ✅ Implemented in `v1.21.0` (TrackerUI `.csv` export); LedgerUI `.csv`/`.xlsx` queued next
+  - **CSV & XLSX Export Options**: ✅ Implemented in `v1.21.0` (TrackerUI `.csv` export); LedgerUI `.csv`/`.xlsx`
     - **TrackerUI**: Quick **`Export Current View (.csv)`** button (UTF-8 BOM, RFC-4180) alongside `.xlsx` saves.
     - **LedgerUI**: Export **Current Filtered View** or **Full Ledger** as `.csv` (flat RFC-4180) or styled multi-tab `.xlsx` (`Master Ledger`, `KPI & Category Summary`, `Agent Breakdown`) with an optional metadata toggle (`trackingUuid`, `agentName`, `carryCount`, ledger overlays).
-  - **Separate **LedgerUI** Team Ledger & Shared-Queue Appliance (`Projects/LedgerUI`) + Shared [`CONTRACT.md`](CONTRACT.md)**: 📋 Queued Next
-    - Build **LedgerUI** in its own sibling repository (`Projects/LedgerUI`) as a zero-build modular Vanilla HTML/CSS/JS PWA powered by `IndexedDB` + the OneDrive/SharePoint JSON store—designed as an independent **team ledger & shared-queue appliance** (not just a supervisor-only viewer) with clean separation of concerns, supporting actor-owned `_Ledger/overlays_<actorUuid>.json` annotations and reserving `_Inbox/<agentUuid>/` for future bidirectional sync.
-
----
+  - **Separate **LedgerUI** Team Ledger & Shared-Queue Appliance (`Projects/LedgerUI` / `ledgerui.aarontrent.us`) + Shared [`CONTRACT.md`](CONTRACT.md)**: ✅ Live Appliance Hosted at `ledgerui.aarontrent.us`
+    - Standalone zero-build modular Vanilla HTML/CSS/JS PWA powered by `IndexedDB` + the OneDrive/SharePoint JSON store—designed as an independent **team ledger & shared-queue appliance** supporting actor-owned `_Ledger/overlays_<actorUuid>.json` annotations and reserving `_Inbox/<agentUuid>/` for future bidirectional sync.
 
 ---
 
 | Feature / Suggestion | Subsystem | Status | Description & Architecture |
 |---|---|---|---|
+| **Stale Cached Directory Handle Auto-Reconnect Fix** | *Directory I/O / Startup* | ✅ Implemented in `v1.23.0` | Hardened `attemptReconnectFolders()` with `verifyDirectoryHandleAccess()`, a shared in-flight promise lock, automatic stale-handle pruning, and non-blocking secondary handles so reload auto-reconnect never deadlocks. |
+| **Split `js/workbook-io.js` into Focused Modules** | *Architecture / Maintainability* | ✅ Implemented in `v1.22.1` | Broke the ~9k-line `js/workbook-io.js` monolith into five focused zero-build modules (`directory-handles.js`, `xlsx-openxml.js`, `schema-mapper.js`, `backups-state.js`, `shared-queue.js`). |
 | **1. Rolling Daily, Pre-Action & Version-Upgrade Backups (`_Backups/`)** | *Workbook I/O / Safety* | ✅ Implemented in `v1.20.0` | Capped 7-day `.xlsx` daily ring buffer + `SHA-256` dedup + automatic pre-version-upgrade & pre-rollover/delete safety snapshots with an in-app **Workbook Backups & Restore** picker (`#backupRestoreModal`). |
 | **2. Agent Identity Schema (`Agent Name`, `UUIDv4`, `Role`, `Default View`) & Hidden `TrackerConfig` Sheet** | *Identity / Workbook I/O* | ✅ Implemented in `v1.20.0` | Enter Agent Name, generate persistent `UUIDv4`, and optionally set a non-restrictive `role` & `defaultView` (`#agentIdentityModal`); persist identity & workbook-level settings in a hidden `TrackerConfig` Excel sheet. |
 | **3. Team Root Auto-Scaffolding & Startup `.json` Config** | *Config / Onboarding* | ✅ Implemented in `v1.20.0` | Auto-create canonical OneDrive/SharePoint folder tree from a single Team Root handle (`{ create: true }`), store agent identity + subpaths in `.json`, and auto-check `_Config/trackerui-config.json` on startup. |
-| **4. JSON Mirrors, Shared Queue, Wipe Recovery, CSV Export & LedgerUI Appliance** | *Sync / Persistence / Multi-Repo* | ✅ Client Implemented (`v1.21.0`); LedgerUI Scaffolded | TrackerUI client side implemented in `v1.21.0` (`ledgerId` manifest, `_ViewOnly_JSON/`, `_SharedQueue/`, plain-English `_State/` auto-hydration, and `.csv` export); standalone **LedgerUI** repo created at `Projects/LedgerUI`. |
-| **Custom Color Theming & Accent Palettes** | *Setup → Appearance & Display* | 📋 Planned | Configurable UI accent palettes / color themes housed inside the top **Appearance & Display** section of the **`⚙️ Setup ▾`** menu (alongside Light/Auto/Dark and Text Size). |
+| **4. JSON Mirrors, Shared Queue, Wipe Recovery, CSV Export & LedgerUI Appliance** | *Sync / Persistence / Multi-Repo* | ✅ Implemented (`v1.21.0`–`v1.23.0`; `ledgerui.aarontrent.us` Live) | TrackerUI client side implemented & synced (`v1.23.0` zero-friction Active-Today/takeover queue, `📤 Send to Queue`, Team Root link, `ledgerId` manifest, `_ViewOnly_JSON/`, `_State/` recovery, and `.csv` export); **LedgerUI** hosted at `ledgerui.aarontrent.us`. |
+| **Custom Color Theming & Accent Palettes** | *Setup → Appearance & Display* | ✅ Implemented in `v1.23.0` | 6 surface color themes (`Slate Navy`, `Midnight Contrast`, `Graphite Neutral`, `Arctic Nord`, `Warm Espresso`, `Deep Forest`) + 8 accent swatches + custom hex picker with WCAG contrast derivation inside **`⚙️ Setup ▾ → Appearance & Display`**. |
 | **Custom Ticket ID Schemas** | *Core UI / Editors* | 📋 Planned | Settings input to define custom ticket formats via Regular Expressions, removing hardcoded validations for greater queue flexibility. |
 | **In-Cell Validation Dropdowns** | *Scratch Sheets* | 📋 Planned | Map IndexedDB validation lists to custom columns using isolated `<select>` nodes that bypass the grid's multi-cell selection event bubbling. |
 | **Charts & Visual Analytics Panel (Phase 1 & 2)** | *Daily Tracker / Scratch Sheets / Supervisor Rollup* | 📋 Planned | Native SVG (zero-dependency) or offline-cached Chart.js visual cards for Daily Request Volume/Status breakdown, Title Tracking Red/Yellow/Green bucket progress, and Multi-Workbook Supervisor Category trends, with optional image/HTML export. |
@@ -43,7 +43,24 @@ This document maintains the roadmap, feature requests, planned enhancements, and
 
 ---
 
-## 2. Newly & Recently Implemented Features (`v1.17.0` – `v1.20.0`)
+## 2. Newly & Recently Implemented Features (`v1.17.0` – `v1.23.0`)
+
+### 📥 Zero-Friction SharedQueue Sync, Hardened Auto-Reconnect & Custom Color Theming (`v1.23.0`)
+- **Status**: ✅ Implemented in `v1.23.0`
+- **Delivered**:
+  - **Zero-Friction `_SharedQueue/` Sync (`CONTRACT.md` v1, `js/shared-queue.js`, `js/request-editors.js`, `index.html`)**: Added Active-Today Priority & `takeover: true` (`⚡ Claim Anyway`) resolution, direct Team Root folder link (`#btnTeamRootDir`), live `#sharedQueueFolderBar` & `#sharedQueueLedgerMismatchBar`, **`📤 Send to Queue`** from existing requests, duplicate-row-safe claim imports, and background badge refreshes.
+  - **Hardened Reload Auto-Reconnect (`js/directory-handles.js`)**: Verified primary handle disk readability before hiding `#btnReconnect`/`#btnLinkFile`, pruned stale handles from IndexedDB automatically, prevented secondary handles from consuming transient user activation, and added rollback on error.
+  - **Custom Color Theming & Accent Palettes (`index.html`, `css/styles.css`, `js/core-ui.js`, `js/backups-state.js`)**: Added 6 surface color themes and 8 accent swatches + custom hex picker with WCAG contrast calculation in **`⚙️ Setup ▾ → Appearance & Display`**.
+
+### 🧩 Modular Refactor — Split `js/workbook-io.js` into 5 Focused Modules (`v1.22.1`)
+- **Status**: ✅ Implemented in `v1.22.1`
+- **Delivered**:
+  - Split the 8,958-line `js/workbook-io.js` monolith into five focused zero-build classic script modules loaded sequentially in [`index.html`](index.html) and cached in [`sw.js`](sw.js):
+    1. [`js/directory-handles.js`](js/directory-handles.js) — IndexedDB directory handles, folder pickers, auto-reconnect, multi-profile runtime snapshots & tab switching, Team Root scaffolding, and first-connect Agent Name prompt.
+    2. [`js/xlsx-openxml.js`](js/xlsx-openxml.js) — OpenXML ZIP archive preservation/repair, ExcelJS load/save, schema bootstrap/repair, daily tab CRUD, primary save fail-safe staging, and dual-write mirroring.
+    3. [`js/schema-mapper.js`](js/schema-mapper.js) — Standard vs. Custom Department schema discovery, reference sheet parsing (`Master Accounts`, `Yard List`, `validation lists`) & bidirectional auto-fill, and `#schemaMapperModal`.
+    4. [`js/backups-state.js`](js/backups-state.js) — Portable `.json` workspace config export/import, Agent Identity modal & startup view routing, hidden `TrackerConfig` sheet read/write, rolling `_Backups/` ring buffer & `#backupRestoreModal`, and `_State/` Chrome-wipe recovery.
+    5. [`js/shared-queue.js`](js/shared-queue.js) — Explicit `ledgerId` manifest binding, `_ViewOnly_JSON/` mirror emission, conflict-free `_SharedQueue/` modal/claiming/releasing, and UTF-8 BOM `.csv` export.
 
 ### 🛡️ Rolling `_Backups/`, Agent Identity & Hidden `TrackerConfig`, and Team Root Auto-Scaffolding (`v1.20.0`)
 - **Status**: ✅ Implemented in `v1.20.0`
@@ -227,4 +244,3 @@ This document maintains the roadmap, feature requests, planned enhancements, and
 | **Pure Immutable UUIDv4 Primary Keys (Hidden Col K/L)** | Using Ticket # as Primary Key | `2026-10` | Ticket numbers are optional metadata that may be omitted or updated later. Hidden Column K/L strictly holds a pure 36-character UUIDv4 (`crypto.randomUUID()`) as the immutable row key. |
 | **Directory-Based I/O (`showDirectoryPicker`)** | Single-file `showOpenFilePicker` | `2026-10` | Directory handles allow automatic monthly workbook discovery, template cloning, `_Backups/` management, and background dual-write mirroring without repeated file-dialog prompts. |
 | **Zero-Build Vanilla PWA Structure** | Bundlers / Frameworks (Vite, Webpack, React) | `2026-10` | Keeps the app directly runnable on `localhost` (VS Code Live Server) and GitHub Pages (`https://`) with zero build steps. |
-                                                                          

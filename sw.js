@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tracker-ui-v60';
+const CACHE_NAME = 'tracker-ui-v62';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -6,7 +6,11 @@ const ASSETS_TO_CACHE = [
   './css/styles.css',
   './js/mockMasterAccounts.js',
   './js/core-ui.js',
-  './js/workbook-io.js',
+  './js/directory-handles.js',
+  './js/xlsx-openxml.js',
+  './js/schema-mapper.js',
+  './js/backups-state.js',
+  './js/shared-queue.js',
   './js/tracker-table.js',
   './js/request-editors.js',
   './js/spreadsheet-engine.js',
