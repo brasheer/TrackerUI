@@ -663,6 +663,7 @@ const BACKUP_HASHES_STORAGE_KEY = 'trackerui_backup_hashes_v1';
 const WORKBOOK_LAST_VERSION_STORAGE_KEY = 'trackerui_wb_last_version_v1';
 const HIDE_COMPLETED_STORAGE_KEY = 'trackerui_hide_completed_v1';
 const HIDE_UUID_KEY_STORAGE_KEY = 'trackerui_hide_uuid_key_v1';
+const INVERSE_LIST_STORAGE_KEY = 'trackerui_inverse_list_v1';
 const THEME_STORAGE_KEY = 'trackerui_theme_mode'; // 'auto' | 'light' | 'dark'
 const SURFACE_THEME_STORAGE_KEY = 'trackerui_surface_theme_v1'; // 'slate' | 'midnight' | 'graphite' | 'nord' | 'espresso' | 'forest'
 const ACCENT_PALETTE_STORAGE_KEY = 'trackerui_accent_palette_v1'; // preset key or 'custom'
@@ -673,7 +674,7 @@ const FONT_SCALE_MAX = 125;
 const FONT_SCALE_STEP = 5;
 
 const VALID_AGENT_ROLES = ['agent', 'supervisor', 'lead'];
-const VALID_DEFAULT_VIEWS = ['daily-tracker', 'view-only-inspector', 'first-scratch'];
+const VALID_DEFAULT_VIEWS = ['daily-tracker', 'first-scratch'];
 
 function getDefaultViewForRole(_role) {
   return 'daily-tracker';
@@ -760,8 +761,212 @@ function saveAgentIdentity(updates = {}, { persist = true } = {}) {
   return agentIdentity;
 }
 
+const GENERIC_OWNER_TOKEN_REGEX = /^(?:agent|bidder\s*support|daily|monthly|weekly|tracker|template|master|team|department|dept(?:\s*\d+)?|supervisor|ledger(?:ui)?|escalations?|arbitration|titles?|billing|support|queue|shared|sample|test(?:ing)?|backup|make\s+a\s+copy|workbook|sheet\d*|unnamed(?:\s+agent)?)$/i;
+const GENERIC_OWNER_PHRASE_REGEX = /(?:^|\b)(?:bidder\s+support|daily\s+tracker|monthly\s+tracker|weekly\s+tracker|dept\s+tracker|support\s+tracker|master\s+accounts|validation\s+lists|make\s+a\s+copy)(?:\b|$)/i;
+const GENERIC_OWNER_SUFFIX_REGEX = /\b(?:tracker|dept|department|workbook|template|ledger|backups?|testing|samples?)$/i;
+const MONTH_YEAR_OWNER_REGEX = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)(?:[\s_-]+\d{2,4})?$/i;
+const GENERIC_FOLDER_NAME_REGEX = /^(?:_.*|\..*|trackers?|agents?|view[\s_-]*only.*|active|current|workbooks?|monthly|weekly|daily|spreadsheets?|excel|files|templates?|testing|tests?|samples?|shared|team(?:\s*root)?|default\s*agent|supervisor|archive|backups?|exports?|downloads?|documents?|desktop|projects?|trackerui|ledgerui|\d{4})$/i;
+
+function normalizeAgentNameKey(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function fnv1aHash32(str, seed = 0x811c9dc5) {
+  let h = seed >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function deterministicAgentUuidFromName(agentName) {
+  const key = normalizeAgentNameKey(agentName) || 'unnamed-agent';
+  const base = `trackerui-agent-owner::${key}`;
+  const h1 = fnv1aHash32(`${base}#1`, 0x811c9dc5);
+  const h2 = fnv1aHash32(`${base}#2`, 0x9e3779b1);
+  const h3 = fnv1aHash32(`${base}#3`, 0x85ebca6b);
+  const h4 = fnv1aHash32(`${base}#4`, 0xc2b2ae35);
+  const p1 = h1.toString(16).padStart(8, '0');
+  const p2 = (h2 >>> 16).toString(16).padStart(4, '0');
+  const p3 = (0x4000 | (h2 & 0x0fff)).toString(16).padStart(4, '0');
+  const p4 = (0x8000 | (h3 & 0x3fff)).toString(16).padStart(4, '0');
+  const p5 = (h3 >>> 16).toString(16).padStart(4, '0') + h4.toString(16).padStart(8, '0');
+  return `${p1}-${p2}-${p3}-${p4}-${p5}`.toLowerCase();
+}
+
+function isLikelyExplicitPersonOwnerLabel(rawLabel) {
+  const clean = String(rawLabel || '').replace(/\s+/g, ' ').trim();
+  if (!clean || clean.length < 2 || clean.length > 64) return false;
+  if (!/[a-z]/i.test(clean)) return false;
+  if (/^\d{1,4}[-_/]\d{1,4}/.test(clean)) return false;
+  if (GENERIC_OWNER_TOKEN_REGEX.test(clean)) return false;
+  if (GENERIC_OWNER_PHRASE_REGEX.test(clean)) return false;
+  if (GENERIC_OWNER_SUFFIX_REGEX.test(clean)) return false;
+  if (MONTH_YEAR_OWNER_REGEX.test(clean)) return false;
+  if (Array.isArray(trackerProfiles) && trackerProfiles.some(p => p && normalizeAgentNameKey(p.name) === normalizeAgentNameKey(clean))) {
+    return false;
+  }
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length > 4) return false;
+  if (words.every(w => GENERIC_OWNER_TOKEN_REGEX.test(w))) return false;
+  return true;
+}
+
+function inferExplicitAgentFromWorkbookFileName(fileName) {
+  let stem = String(fileName || '')
+    .replace(/\.xlsx?$/i, '')
+    .replace(/(?:\s*[\(\[]\s*view[\s_-]*only\s*[\)\]]|\s*[-_]\s*view[\s_-]*only|\bview[\s_-]*only\b)/gi, ' ')
+    .replace(/^copy\s+of\s+/i, '')
+    .replace(/\s*\(\d+\)\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!stem) return '';
+
+  const dashParts = stem.split(/\s+[-–—]\s+/);
+  if (dashParts.length > 1) {
+    const candidate = dashParts[0].trim();
+    if (isLikelyExplicitPersonOwnerLabel(candidate)) return candidate;
+  }
+
+  const possessiveMatch = stem.match(/^([A-Za-z][A-Za-z .'-]{1,48}?)'s\s+(?:daily|monthly|weekly|bidder\s+support|support|team)?\s*tracker\b/i);
+  if (possessiveMatch && isLikelyExplicitPersonOwnerLabel(possessiveMatch[1])) {
+    return possessiveMatch[1].replace(/\s+/g, ' ').trim();
+  }
+
+  const prefixTrackerMatch = stem.match(/^([A-Za-z][A-Za-z .'-]{1,48}?)\s+(?:bidder\s+support|daily|monthly|weekly)\s+tracker\b/i);
+  if (prefixTrackerMatch && isLikelyExplicitPersonOwnerLabel(prefixTrackerMatch[1])) {
+    return prefixTrackerMatch[1].replace(/\s+/g, ' ').trim();
+  }
+
+  if (/^[A-Za-z]{2,20}(?:\s+[A-Za-z]\.?)?(?:\s+[A-Za-z'-]{2,24}){1,2}$/.test(stem) && isLikelyExplicitPersonOwnerLabel(stem)) {
+    return stem;
+  }
+
+  return '';
+}
+
+function inferExplicitAgentFromFolderName(folderName) {
+  const clean = String(folderName || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  if (GENERIC_FOLDER_NAME_REGEX.test(clean)) return '';
+  if (MONTH_YEAR_OWNER_REGEX.test(clean)) return '';
+  if (!isLikelyExplicitPersonOwnerLabel(clean)) return '';
+  return clean;
+}
+
+function findKnownTeammateUuidByName(ownerName, excludeUuid = '') {
+  const targetKey = normalizeAgentNameKey(ownerName);
+  if (!targetKey) return '';
+  const excl = String(excludeUuid || '').trim().toLowerCase();
+  const entries = (typeof sharedQueueModalEntries !== 'undefined' && Array.isArray(sharedQueueModalEntries))
+    ? sharedQueueModalEntries
+    : [];
+  for (const item of entries) {
+    const oa = item && item.ownerActivity;
+    if (oa && oa.agentName && normalizeAgentNameKey(oa.agentName) === targetKey) {
+      const uid = String(oa.agentUuid || '').trim().toLowerCase();
+      if (UUID_REGEX.test(uid) && uid !== excl) return uid;
+    }
+    const sa = item && item.sourceAgent;
+    if (sa && sa.agentName && normalizeAgentNameKey(sa.agentName) === targetKey) {
+      const uid = String(sa.agentUuid || '').trim().toLowerCase();
+      if (UUID_REGEX.test(uid) && uid !== excl) return uid;
+    }
+  }
+  return '';
+}
+
+function resolveActiveWorkbookOwnerIdentity(
+  wb = (typeof workbook !== 'undefined' ? workbook : null),
+  fileName = (typeof workingFileHandle !== 'undefined' && workingFileHandle ? workingFileHandle.name : ''),
+  dirName = (typeof parentDirHandle !== 'undefined' && parentDirHandle ? parentDirHandle.name : '')
+) {
+  const myName = (agentIdentity && agentIdentity.agentName) ? String(agentIdentity.agentName).replace(/\s+/g, ' ').trim() : '';
+  const myUuid = (agentIdentity && UUID_REGEX.test(agentIdentity.agentUuid || '')) ? agentIdentity.agentUuid.toLowerCase() : '';
+  const myRole = (agentIdentity && agentIdentity.role) ? agentIdentity.role : 'agent';
+
+  const cfg = (typeof activeWorkbookTrackerConfig !== 'undefined' && activeWorkbookTrackerConfig && typeof activeWorkbookTrackerConfig === 'object')
+    ? activeWorkbookTrackerConfig
+    : {};
+  const cfgName = cfg.agentName ? String(cfg.agentName).replace(/\s+/g, ' ').trim() : '';
+  const cfgUuidRaw = cfg.agentUuid ? String(cfg.agentUuid).trim().toLowerCase() : '';
+  const cfgRoleRaw = cfg.agentRole ? String(cfg.agentRole).trim().toLowerCase() : 'agent';
+  const cfgRole = VALID_AGENT_ROLES.includes(cfgRoleRaw) ? cfgRoleRaw : 'agent';
+
+  const fileOwner = inferExplicitAgentFromWorkbookFileName(fileName);
+  const folderOwner = inferExplicitAgentFromFolderName(dirName);
+  const explicitOwner = fileOwner || folderOwner;
+  const ownerSource = fileOwner ? 'filename' : (folderOwner ? 'folder' : '');
+
+  if (explicitOwner && normalizeAgentNameKey(explicitOwner) !== normalizeAgentNameKey(myName)) {
+    const explicitKey = normalizeAgentNameKey(explicitOwner);
+    const cfgMatchesExplicit = cfgName && normalizeAgentNameKey(cfgName) === explicitKey;
+    const validForeignCfgUuid = UUID_REGEX.test(cfgUuidRaw) && cfgUuidRaw !== myUuid && (!cfgName || cfgMatchesExplicit)
+      ? cfgUuidRaw
+      : '';
+    const resolvedUuid = validForeignCfgUuid || findKnownTeammateUuidByName(explicitOwner, myUuid) || deterministicAgentUuidFromName(explicitOwner);
+    return {
+      agentName: explicitOwner,
+      agentUuid: resolvedUuid,
+      role: cfgMatchesExplicit ? cfgRole : 'agent',
+      isForeignWorkbook: true,
+      source: ownerSource
+    };
+  }
+
+  if (!explicitOwner && cfgName && myName && normalizeAgentNameKey(cfgName) !== normalizeAgentNameKey(myName)) {
+    const validForeignCfgUuid = UUID_REGEX.test(cfgUuidRaw) && cfgUuidRaw !== myUuid
+      ? cfgUuidRaw
+      : '';
+    return {
+      agentName: cfgName,
+      agentUuid: validForeignCfgUuid || findKnownTeammateUuidByName(cfgName, myUuid) || deterministicAgentUuidFromName(cfgName),
+      role: cfgRole,
+      isForeignWorkbook: true,
+      source: 'trackerConfig'
+    };
+  }
+
+  if (!explicitOwner && !myName && cfgName) {
+    return {
+      agentName: cfgName,
+      agentUuid: UUID_REGEX.test(cfgUuidRaw) ? cfgUuidRaw : deterministicAgentUuidFromName(cfgName),
+      role: cfgRole,
+      isForeignWorkbook: false,
+      source: 'trackerConfig'
+    };
+  }
+
+  return {
+    agentName: myName || explicitOwner || '',
+    agentUuid: myUuid || (myName ? deterministicAgentUuidFromName(myName) : generateTrackingGuid()),
+    role: myRole,
+    isForeignWorkbook: false,
+    source: 'self'
+  };
+}
+
 let hideCompletedRequests = localStorage.getItem(HIDE_COMPLETED_STORAGE_KEY) === 'true';
 let hideUuidKey = localStorage.getItem(HIDE_UUID_KEY_STORAGE_KEY) === 'true';
+let inverseListOrder = localStorage.getItem(INVERSE_LIST_STORAGE_KEY) === 'true';
+
+function setInverseListOrderPreference(enabled, { persist = true } = {}) {
+  inverseListOrder = Boolean(enabled);
+  if (persist) {
+    try {
+      localStorage.setItem(INVERSE_LIST_STORAGE_KEY, String(inverseListOrder));
+    } catch (_) { /* ignore */ }
+  }
+  if (typeof syncInverseListButtonUI === 'function') {
+    syncInverseListButtonUI();
+  }
+  return inverseListOrder;
+}
 
 function setHideCompletedPreference(enabled, { persist = true } = {}) {
   hideCompletedRequests = Boolean(enabled);
@@ -1339,6 +1544,8 @@ const btnToggleHideCompleted = document.getElementById('btnToggleHideCompleted')
 const hideCompletedLabel = document.getElementById('hideCompletedLabel');
 const btnToggleHideUuid = document.getElementById('btnToggleHideUuid');
 const hideUuidLabel = document.getElementById('hideUuidLabel');
+const btnToggleInverseList = document.getElementById('btnToggleInverseList');
+const inverseListLabel = document.getElementById('inverseListLabel');
 const searchInput = document.getElementById('searchInput');
 const searchScopeHint = document.getElementById('searchScopeHint');
 const btnClearSortFilter = document.getElementById('btnClearSortFilter');
@@ -2230,19 +2437,22 @@ function updateStatusBarTelemetry() {
   const profilePrefix = trackerProfiles.length > 1 && activeProfile
     ? `[${activeProfile.name}] `
     : '';
-  const agentPrefix = (agentIdentity && agentIdentity.agentName)
-    ? `${agentIdentity.agentName} • `
-    : '';
-  const mirrorEnabled = activeProfile ? activeProfile.mirrorEnabled !== false : true;
+  const wbOwner = (workbook && workingFileHandle && typeof resolveActiveWorkbookOwnerIdentity === 'function')
+    ? resolveActiveWorkbookOwnerIdentity()
+    : null;
+  const agentPrefix = (wbOwner && wbOwner.isForeignWorkbook && wbOwner.agentName)
+    ? `Viewing ${wbOwner.agentName}'s Workbook${agentIdentity && agentIdentity.agentName ? ` (You: ${agentIdentity.agentName})` : ''} • `
+    : ((agentIdentity && agentIdentity.agentName)
+        ? `${agentIdentity.agentName} • `
+        : '');
+  const jsonMirrorEnabled = activeProfile ? activeProfile.jsonMirrorEnabled !== false : true;
 
   if (statusFolderInfo) {
     if (!parentDirHandle) {
       statusFolderInfo.textContent = `${agentPrefix}${profilePrefix}Folder: Not connected`;
     } else {
-      const supName = !mirrorEnabled
-        ? 'Off'
-        : (supervisorDirHandle ? supervisorDirHandle.name : 'Same as Agent');
-      statusFolderInfo.textContent = `${agentPrefix}${profilePrefix}Agent: ${parentDirHandle.name} • Mirror: ${supName}`;
+      const jsonStatus = jsonMirrorEnabled ? 'JSON Mirror: On' : 'JSON Mirror: Off';
+      statusFolderInfo.textContent = `${agentPrefix}${profilePrefix}Folder: ${parentDirHandle.name} • ${jsonStatus}`;
     }
   }
 
@@ -2354,7 +2564,7 @@ if (typeof document !== 'undefined') {
 }
 
 // --- 9. APP VERSION, MULTI-TAB INSTANCE LOCKING, CHROME CHECK & PWA SERVICE WORKER ---
-const APP_VERSION = 'v1.23.0';
+const APP_VERSION = 'v1.24.2';
 
 function syncAppVersionDOM() {
   if (typeof document === 'undefined') return;

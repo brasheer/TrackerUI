@@ -1038,7 +1038,16 @@ function getItemSortCellValue(item, col) {
 }
 
 function sortRowsList(rows) {
-  if (!sortState.column) return rows;
+  if (!sortState.column) {
+    if (typeof inverseListOrder !== 'undefined' && inverseListOrder) {
+      return [...rows].sort((a, b) => {
+        const dateDiff = parseDateTab(b.sheetName) - parseDateTab(a.sheetName);
+        if (dateDiff !== 0) return dateDiff;
+        return (b.rowNumber || 0) - (a.rowNumber || 0);
+      });
+    }
+    return rows;
+  }
   const col = sortState.column;
   const dirMultiplier = sortState.direction === 'asc' ? 1 : -1;
 
@@ -1236,6 +1245,20 @@ function syncHideUuidButtonUI() {
     : 'Click to hide the UUID Tracking ID key on each request row';
 }
 
+function syncInverseListButtonUI() {
+  if (typeof btnToggleInverseList === 'undefined' || !btnToggleInverseList) return;
+  const isInverse = Boolean(typeof inverseListOrder !== 'undefined' && inverseListOrder);
+  btnToggleInverseList.classList.toggle('active', isInverse);
+  btnToggleInverseList.setAttribute('aria-checked', String(isInverse));
+  btnToggleInverseList.setAttribute('aria-pressed', String(isInverse));
+  if (typeof inverseListLabel !== 'undefined' && inverseListLabel) {
+    inverseListLabel.textContent = 'Newest First';
+  }
+  btnToggleInverseList.title = isInverse
+    ? 'Showing newest requests at the top and older requests at the bottom — click to restore workbook order'
+    : 'Put newer requests at the top and older requests at the bottom';
+}
+
 function renderList() {
   const query = searchInput.value.trim().toLowerCase();
   const scope = scopeSelect.value;
@@ -1272,6 +1295,7 @@ function renderList() {
   const completedInBaseCount = baseFiltered.filter(item => isCompletedStatus(getEffectiveItemStatus(item))).length;
   syncHideCompletedButtonUI(completedInBaseCount);
   syncHideUuidButtonUI();
+  syncInverseListButtonUI();
 
   const explicitCompletedStatusFilter = Boolean(
     activeFilter && activeFilter.field === 'status' && isCompletedStatus(activeFilter.value)
@@ -2470,6 +2494,19 @@ if (typeof btnToggleHideUuid !== 'undefined' && btnToggleHideUuid) {
     } else {
       hideUuidKey = !hideUuidKey;
       syncHideUuidButtonUI();
+    }
+    renderList();
+  });
+}
+
+if (typeof btnToggleInverseList !== 'undefined' && btnToggleInverseList) {
+  syncInverseListButtonUI();
+  btnToggleInverseList.addEventListener('click', () => {
+    if (typeof setInverseListOrderPreference === 'function') {
+      setInverseListOrderPreference(!inverseListOrder);
+    } else {
+      inverseListOrder = !inverseListOrder;
+      syncInverseListButtonUI();
     }
     renderList();
   });

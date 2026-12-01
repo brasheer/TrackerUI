@@ -8,7 +8,47 @@ This document records the version release history, major feature rollouts, bug f
 
 ## Version Release History
 
-### `v1.23.0` (Current — `meerkat`)
+### `v1.24.2` (Current — `meerkat`)
+- **↕️ Inverse List ("Newest First") Toggle Switch (`index.html`, `js/core-ui.js`, `js/tracker-table.js`, `js/directory-handles.js`, `js/xlsx-openxml.js`, `js/backups-state.js`)**:
+  - Added the persistent **`Newest First`** (`#btnToggleInverseList`) toggle switch next to **`Hide ID`** in the Tracker controls toolbar. When enabled, `sortRowsList()` places newer requests (newer daily tabs and higher row numbers) at the top and older requests at the bottom while preserving workbook row order when switched off.
+  - Persisted preference via `localStorage` (`trackerui_inverse_list_v1`), portable `.json` workspace configs, and `_State/` snapshots.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v67'` in [`sw.js`](sw.js) and synced `?v=1.24.2` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.24.1` (`meerkat`)
+- **📥 Prominent Header Shared Queue Button (`index.html`, `js/shared-queue.js`)**:
+  - Moved **`Shared Queue`** (`#btnOpenSharedQueue`) with its live `#sharedQueueCountBadge` into the primary header bar directly next to **`Rollover / Sync`** (`#btnRollover`), keeping it visible on the main workspace screen at all times.
+- **📊 Reporting & Analytics Ownership Moved to LedgerUI (`FUTURE_FEATURES.md`)**:
+  - Dropped Charts/Visual Analytics and Supervisor Dashboard Auto-Refresh from the TrackerUI backlog (now owned and implemented by **LedgerUI `v1.4.0`** with clickable KPI filter cards and native SVG charts).
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v66'` in [`sw.js`](sw.js) and synced `?v=1.24.1` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.24.0` (`meerkat`)
+- **♻️ Simplified Cyclical JSON Mirror Architecture — Retired Legacy `(VIEW ONLY).xlsx` (`index.html`, `js/core-ui.js`, `js/directory-handles.js`, `js/xlsx-openxml.js`, `js/backups-state.js`, `js/request-editors.js`, `AGENTS.md`)**:
+  - Retired legacy `<Workbook> (VIEW ONLY).xlsx` dual-writing, `#btnSupervisorDir` / `#btnResetSupervisorDir`, `#chkEnableMirrorCopy`, `#btnRetryMirror` (15-second mirror lock retry loop), and the legacy `#viewOnlyModal` Excel inspector—making `_ViewOnly_JSON/mirror_<ownerUuid>__<workbookSlug>.json` the sole fast, lock-free mirror for **LedgerUI**.
+- **⚡ Collision-Safe Pre-Claim Live Scan & Timestamped Claim Audit Stamp (`js/shared-queue.js`)**:
+  - Updated `claimSharedQueueItemToActiveTab()` to perform a fresh live scan of `_SharedQueue/claims/` *before* writing a claim receipt so mid-window claims (between 3-minute LedgerUI syncs) are detected immediately without duplicate imports.
+  - Automatically stamps `[MM-DD-YYYY HH:MM AM/PM] Claimed from <SourceAgent> by <Claimant>` into the imported row's Action Notes (persisted to the working `.xlsx` and `_ViewOnly_JSON/`), while preserving manual posting (`_SharedQueue/items/`) and pairing with **LedgerUI `v1.3.0`**'s daily `_Ledger/ledger-YYYY-MM-DD.json` audit log and automatic post-sync claim pruning.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v65'` in [`sw.js`](sw.js) and synced `?v=1.24.0` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.23.2` (`meerkat`)
+- **🛡️ Foreign Workbook Agent Identity Preservation & Mirror Self-Healing (`js/core-ui.js`, `js/backups-state.js`, `js/directory-handles.js`, `js/shared-queue.js`)**:
+  - Added workbook-scoped owner resolution (`resolveActiveWorkbookOwnerIdentity()`, `inferExplicitAgentFromWorkbookFileName()`, `inferExplicitAgentFromFolderName()`, and RFC-4122 `deterministicAgentUuidFromName()`) so opening or switching to another teammate's workbook (e.g., `Jane Doe`) never stamps the current viewer's browser `agentIdentity` into that workbook's hidden `TrackerConfig` sheet, `_State/`, or `_ViewOnly_JSON/` mirror.
+  - Updated `writeJsonViewOnlyMirror()` to emit mirrors under the resolved workbook owner's UUID/name and automatically remove stale polluted mirrors (`mirror_<viewerUuid>__<foreignSlug>.json`) left behind by prior saves; updated `writeStartupWorkspaceConfigJson()` so shared `_Config/trackerui-config.json` never leaks personal `agentIdentity`.
+  - Updated `scanSharedQueueState()` (`isOwnWorkbookEcho`), `resolveQueueItemSourceAgent()`, `claimSharedQueueItemToActiveTab()`, and `updateStatusBarTelemetry()` so unclaimed tickets from foreign workbooks never hide behind false `✓ Active in Your Workbook` pills, previously polluted queue items heal visually to `<WorkbookOwner>'s Queue`, status bar telemetry shows `Viewing <Owner>'s Workbook`, and claiming while viewing another teammate's workbook confirms attribution.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v64'` in [`sw.js`](sw.js) and synced `?v=1.23.2` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.23.1` (`meerkat`)
+- **👤 Prominent Source-Agent ("Whose Queue") UI & Consolidated `shared-queue.json` Support (`index.html`, `css/styles.css`, `js/shared-queue.js`)**:
+  - Updated `scanSharedQueueState()` to ingest LedgerUI's consolidated `_SharedQueue/shared-queue.json` (`trackerui.queue.snapshot.v1`) alongside `_SharedQueue/items/*.json` and live `_SharedQueue/claims/*.json` receipts (`mergeSharedQueueSources()`), letting newer live claim/release files supersede embedded snapshot claims immediately.
+  - Added `resolveQueueItemSourceAgent()` and a prominent `.sq-card-agent-banner` header at the top of each queue card showing a color-coded initials avatar, **`<Agent Name>'s Queue`** / **`Your Queue`** / **`Unassigned Team Queue`**, `Active Today` vs. `Inactive Today` status, `Last tab` date, `Carry`/`Overdue` pills, LedgerUI coordinator overlays (`🚩 Flagged`, tags, `📌 Coordinator`), and explicit pull buttons (**`⚡ Pull from <FirstName>'s Queue`** / **`⚡ Pull Anyway (from <FirstName>)`**).
+  - Added a **`Whose Queue`** dropdown (`#sqAgentFilterSelect`) and 1-click **`#sqAgentChipsBar`** quick-filter pills (excluding own `ledger-auto` workbook echoes from inflating the unread badge while still allowing agents to inspect `My Queue`).
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v63'` in [`sw.js`](sw.js) and synced `?v=1.23.1` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.23.0` (`meerkat`)
 - **📥 Zero-Friction `_SharedQueue/` Sync with LedgerUI (`ledgerui.aarontrent.us`) (`index.html`, `css/styles.css`, `js/shared-queue.js`, `js/request-editors.js`, `js/directory-handles.js`, `CONTRACT.md`)**:
   - Implemented [`CONTRACT.md`](CONTRACT.md) Section 3.4 **Zero-Friction Out-Sick & Takeover Claim Resolution** (`isClaimOwnerActiveToday()`, `resolveWinningClaimForQueueItem()`): active claims made today take priority over stale prior-day claims so out-sick tickets can be claimed in 1 click without friction, while active-today claims offer **`⚡ Claim Anyway`** (`takeover: true`) with confirmation and simultaneous race tiebreakers offer immediate takeover.
   - Added a direct **Team Root Folder (`#btnTeamRootDir` / `#teamRootDirLabel`)** link in **`⚙️ Setup ▾ → Directories & Mirroring`** plus a live `#sharedQueueFolderBar` and `#sharedQueueLedgerMismatchBar` inside `#sharedQueueModal`, reading `_Config/ledger-manifest.json` authoritatively and never creating orphan `_SharedQueue/` or `_ViewOnly_JSON/` directories inside `supervisorDirHandle`.

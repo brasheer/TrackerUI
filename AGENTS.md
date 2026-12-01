@@ -29,16 +29,16 @@ These rules apply to all AI models and coding assistants working in the `Tracker
 
 ---
 
-## 2. Directory-Based Dual-Write I/O, Custom Supervisor Folder & Mirror Auto-Retry
+## 2. Directory-Based I/O & Lock-Free JSON Mirroring (`_ViewOnly_JSON/`)
 - **Agent Folder (`showDirectoryPicker`)**: Always use `window.showDirectoryPicker({ mode: 'readwrite' })` rather than `showOpenFilePicker`.
 - **Workbook Filtering**: When scanning the agent folder for working `.xlsx` files, always exclude:
   - Excel temporary lock files starting with `~$`
-  - Mirror files ending with `(VIEW ONLY).xlsx` (case-insensitive)
-- **IndexedDB Handle Persistence**: Persist `agentFolderHandle`, `supervisorFolderHandle`, `templatesFolderHandle`, and `lastActiveWorkbookName` in `IndexedDB` (`TrackerUI_DirectoryDB` -> `handles`) so the app can auto-reconnect on reload (when `TrackerUI_AutoReconnect` is enabled) or reconnect with 1 click.
-- **Dual-Write Mirroring & Retry (`saveWorkbookToDisk` / `attemptMirrorWrite`)**:
-  1. Write the serialized `workbook.xlsx.writeBuffer()` to the primary working `.xlsx` file inside a `try/catch` that alerts if Desktop Excel has the working file locked.
-  2. Write the identical buffer to `<Workbook Name> (VIEW ONLY).xlsx` in `supervisorDirHandle || parentDirHandle` inside a **separate, non-blocking `try/catch`**.
-  3. If a supervisor has the `(VIEW ONLY)` copy locked in Desktop Excel, never fail the agent's save—log a warning pill (`⚠️ Saved Working File (Mirror in use by Supervisor)`), start a 15-second background auto-retry countdown (`scheduleMirrorAutoRetry`), and display the manual **`🔄 Retry Mirror`** button (`#btnRetryMirror`).
+  - Legacy mirror files ending with `(VIEW ONLY).xlsx` (case-insensitive)
+- **IndexedDB Handle Persistence**: Persist `agentFolderHandle`, `templatesFolderHandle`, `teamRootFolderHandle`, and `lastActiveWorkbookName` in `IndexedDB` (`TrackerUI_DirectoryDB` -> `handles`) so the app can auto-reconnect on reload (when `TrackerUI_AutoReconnect` is enabled) or reconnect with 1 click.
+- **Primary Save + Lock-Free JSON Mirror (`saveWorkbookToDisk` / `writeJsonViewOnlyMirror`)**:
+  1. Write the serialized `workbook.xlsx.writeBuffer()` to the primary working `.xlsx` file inside a `try/catch` that stages edits in IndexedDB fail-safe cache (`stagedPrimarySave::*`) if Desktop Excel has the working file locked.
+  2. Write `_ViewOnly_JSON/mirror_<ownerUuid>__<workbookSlug>.json` (`trackerui.mirror.v1`) as the sole lock-free mirror ingested by **LedgerUI** (legacy `(VIEW ONLY).xlsx` dual-writing was retired in `v1.24.0`).
+  3. Preserve workbook-scoped owner identity (`resolveActiveWorkbookOwnerIdentity()`) so viewing another teammate's workbook never stamps the viewer's `agentIdentity` into `TrackerConfig` or `_ViewOnly_JSON/`.
 
 ---
 

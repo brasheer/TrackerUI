@@ -877,7 +877,7 @@ async function loadWorkbookFromDisk(preserveSelectedSheet = null, options = {}) 
   if (hasAnyPendingScratchMutations() && !options.skipFlushPendingScratch && workbook) {
     await flushPendingScratchEditsToDisk({ reloadAfter: false, silentToast: true });
   }
-  if (!options.preserveStatus && !pendingMirrorBuffer && !pendingPrimarySaveState) {
+  if (!options.preserveStatus && !pendingPrimarySaveState) {
     setStatus('Reading...', '');
   }
 
@@ -918,7 +918,6 @@ async function loadWorkbookFromDisk(preserveSelectedSheet = null, options = {}) 
           }
           await deleteHandleFromIDB(stagedKey);
           clearPrimarySaveRetryUI();
-          await attemptMirrorWrite(stagedRecord.buffer, false);
           file = await workingFileHandle.getFile();
           arrayBuffer = await file.arrayBuffer();
           if (typeof lastLoadedDiskModifiedMs !== 'undefined') {
@@ -1097,6 +1096,9 @@ async function loadWorkbookFromDisk(preserveSelectedSheet = null, options = {}) 
   if (typeof btnToggleHideUuid !== 'undefined' && btnToggleHideUuid) {
     btnToggleHideUuid.disabled = dateSheets.length === 0;
   }
+  if (typeof btnToggleInverseList !== 'undefined' && btnToggleInverseList) {
+    btnToggleInverseList.disabled = dateSheets.length === 0;
+  }
   searchInput.disabled = dateSheets.length === 0;
   if (searchInput) {
     if (!activeSchemaConfig.isStandardSchema && activeSchemaConfig.columns.length > 0) {
@@ -1162,7 +1164,7 @@ async function loadWorkbookFromDisk(preserveSelectedSheet = null, options = {}) 
     btnBannerBootstrap.textContent = '🛠️ Bootstrap Schema';
   }
 
-  if (!options.preserveStatus && !pendingMirrorBuffer && !pendingPrimarySaveState) {
+  if (!options.preserveStatus && !pendingPrimarySaveState) {
     if (typeof isLockedByOtherTab !== 'undefined' && isLockedByOtherTab) {
       setStatus('🔒 Standby (Open in Another Tab)', 'locked');
     } else {
@@ -2364,11 +2366,14 @@ async function retryStagedPrimarySaveNow() {
       if (typeof scratchPendingFills !== 'undefined') scratchPendingFills.clear();
       if (typeof scratchPendingColWidths !== 'undefined') scratchPendingColWidths.clear();
 
-      const mirrorOk = await attemptMirrorWrite(bufferToWrite, false);
+      if (typeof writeJsonViewOnlyMirror === 'function' && isActiveProfileJsonMirrorEnabled()) {
+        await writeJsonViewOnlyMirror().catch((jErr) => {
+          console.warn('Could not write _ViewOnly_JSON mirror:', jErr);
+        });
+      }
       await loadWorkbookFromDisk(sheetSelect ? sheetSelect.value : null, {
         skipFlushPendingScratch: true,
-        skipStagedRecoveryCheck: true,
-        preserveStatus: !mirrorOk
+        skipStagedRecoveryCheck: true
       });
       showToast(`✅ Saved "${workingFileHandle.name}" & cleared staged fail-safe cache!`, 'success');
     } catch (err) {
@@ -2405,125 +2410,8 @@ if (btnRetryPrimarySave) {
   });
 }
 
-function clearMirrorRetryState() {
-  pendingMirrorBuffer = null;
-  mirrorRetryCount = 0;
-  mirrorCountdownSec = 0;
-  if (mirrorCountdownInterval) {
-    clearInterval(mirrorCountdownInterval);
-    mirrorCountdownInterval = null;
-  }
-  if (btnRetryMirror) {
-    btnRetryMirror.style.display = 'none';
-  }
-}
-
-function scheduleMirrorAutoRetry() {
-  if (mirrorCountdownInterval) {
-    clearInterval(mirrorCountdownInterval);
-  }
-  btnRetryMirror.style.display = 'inline-block';
-
-  if (mirrorRetryCount >= MIRROR_MAX_AUTO_RETRIES) {
-    btnRetryMirror.textContent = '🔄 Retry Mirror Sync';
-    setStatus('⚠️ Saved Working File (Mirror locked — click Retry when free)', 'warning');
-    return;
-  }
-
-  mirrorCountdownSec = MIRROR_RETRY_INTERVAL_SEC;
-  btnRetryMirror.textContent = `🔄 Retry Mirror (${mirrorCountdownSec}s)`;
-
-  mirrorCountdownInterval = setInterval(async () => {
-    mirrorCountdownSec--;
-    if (mirrorCountdownSec > 0) {
-      btnRetryMirror.textContent = `🔄 Retry Mirror (${mirrorCountdownSec}s)`;
-    } else {
-      clearInterval(mirrorCountdownInterval);
-      mirrorCountdownInterval = null;
-      mirrorRetryCount++;
-      await retryMirrorSyncNow(true);
-    }
-  }, 1000);
-}
-
-async function attemptMirrorWrite(buffer, isRetry = false) {
-  if (!isActiveProfileMirrorEnabled()) {
-    clearMirrorRetryState();
-    if (workingFileHandle) {
-      setStatus(`Saved: ${workingFileHandle.name} (Mirror Off)`, 'ready');
-    }
-    updateFilePathsBarUI();
-    return true;
-  }
-
-  const targetMirrorDir = supervisorDirHandle || parentDirHandle;
-  if (!targetMirrorDir || !workingFileHandle) return true;
-
-  const mirrorFileName = workingFileHandle.name.replace(/\.xlsx$/i, '') + ' (VIEW ONLY).xlsx';
-  if (typeof window !== 'undefined') {
-    window.__trackerDiskWriteInFlight = true;
-    window.__lastTrackerWorkbookWriteAt = Date.now();
-  }
-  try {
-    const mirrorHandle = await targetMirrorDir.getFileHandle(mirrorFileName, { create: true });
-    const mirrorWritable = await mirrorHandle.createWritable();
-    await mirrorWritable.write(buffer);
-    await mirrorWritable.close();
-    if (typeof window !== 'undefined') {
-      window.__lastTrackerWorkbookWriteAt = Date.now();
-    }
-
-    const wasRetrying = Boolean(pendingMirrorBuffer) || isRetry;
-    clearMirrorRetryState();
-
-    const mirrorLocationNote = supervisorDirHandle ? ` (Mirrored to ${supervisorDirHandle.name})` : '';
-    setStatus(`Saved & Mirrored: ${workingFileHandle.name}${mirrorLocationNote}`, 'ready');
-    updateFilePathsBarUI();
-    if (wasRetrying) {
-      showToast(`✅ Supervisor mirror "${mirrorFileName}" synced!`, 'success');
-    }
-    return true;
-  } catch (mirrorErr) {
-    console.warn(`Supervisor mirror file "${mirrorFileName}" is locked or busy:`, mirrorErr);
-    pendingMirrorBuffer = buffer;
-    setStatus('⚠️ Saved Working File (Mirror in use by Supervisor)', 'warning');
-    scheduleMirrorAutoRetry();
-    if (!isRetry) {
-      showToast('⚠️ Saved Working File (Mirror in use by Supervisor — auto-retrying every 15s)', 'warning');
-    }
-    return false;
-  } finally {
-    if (typeof window !== 'undefined') {
-      window.__trackerDiskWriteInFlight = false;
-      window.__lastTrackerWorkbookWriteAt = Date.now();
-    }
-  }
-}
-
-async function retryMirrorSyncNow(isAuto = false) {
-  if (!workingFileHandle || !workbook) return;
-  btnRetryMirror.textContent = '⏳ Retrying Mirror...';
-
-  let bufferToWrite = pendingMirrorBuffer;
-  if (!bufferToWrite) {
-    try {
-      bufferToWrite = await serializeWorkbookBuffer();
-    } catch (e) {
-      console.error('Could not serialize buffer for mirror retry:', e);
-      return;
-    }
-  }
-
-  const ok = await attemptMirrorWrite(bufferToWrite, true);
-  if (!ok && !isAuto) {
-    showToast('⚠️ Supervisor (VIEW ONLY) file is still locked in Excel. Will keep retrying.', 'warning');
-  }
-}
-
-btnRetryMirror.addEventListener('click', () => {
-  mirrorRetryCount = 0; // Reset auto-retry counter on manual click
-  retryMirrorSyncNow(false);
-});
+// (Legacy (VIEW ONLY).xlsx dual-write & retry removed in v1.24.0 — _ViewOnly_JSON/ is the sole mirror)
+function clearMirrorRetryState() {}
 
 async function saveWorkbookToDiskInternal({ silentLockAlert = false } = {}) {
   if (!workingFileHandle) return false;
@@ -2674,28 +2562,21 @@ async function saveWorkbookToDiskInternal({ silentLockAlert = false } = {}) {
     }
   }
 
-  // 2. Lock-Free JSON Mirror (_ViewOnly_JSON/) + State Snapshot (_State/) + Legacy (VIEW ONLY).xlsx Mirror
+  // 2. Lock-Free JSON Mirror (_ViewOnly_JSON/) + Private State Snapshot (_State/)
   if (typeof writeJsonViewOnlyMirror === 'function' && isActiveProfileJsonMirrorEnabled()) {
-    writeJsonViewOnlyMirror().catch((jErr) => {
+    await writeJsonViewOnlyMirror().catch((jErr) => {
       console.warn('Could not write _ViewOnly_JSON mirror:', jErr);
     });
   }
   if (typeof scheduleAgentPrivateStateSnapshot === 'function') {
     scheduleAgentPrivateStateSnapshot();
   }
-  if (typeof window !== 'undefined') {
-    window.__trackerDiskWriteInFlight = true;
-    window.__lastTrackerWorkbookWriteAt = Date.now();
+  if (workingFileHandle) {
+    const jsonSuffix = isActiveProfileJsonMirrorEnabled() ? ' + JSON Mirror' : '';
+    setStatus(`Saved: ${workingFileHandle.name}${jsonSuffix}`, 'ready');
   }
-  try {
-    const mirrorOk = await attemptMirrorWrite(buffer, false);
-    return mirrorOk ? true : 'mirror-locked';
-  } finally {
-    if (typeof window !== 'undefined') {
-      window.__trackerDiskWriteInFlight = false;
-      window.__lastTrackerWorkbookWriteAt = Date.now();
-    }
-  }
+  updateFilePathsBarUI();
+  return true;
 }
 
 function saveWorkbookToDisk(options = {}) {

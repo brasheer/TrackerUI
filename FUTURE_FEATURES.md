@@ -34,16 +34,36 @@ This document maintains the roadmap, feature requests, planned enhancements, and
 | **1. Rolling Daily, Pre-Action & Version-Upgrade Backups (`_Backups/`)** | *Workbook I/O / Safety* | ✅ Implemented in `v1.20.0` | Capped 7-day `.xlsx` daily ring buffer + `SHA-256` dedup + automatic pre-version-upgrade & pre-rollover/delete safety snapshots with an in-app **Workbook Backups & Restore** picker (`#backupRestoreModal`). |
 | **2. Agent Identity Schema (`Agent Name`, `UUIDv4`, `Role`, `Default View`) & Hidden `TrackerConfig` Sheet** | *Identity / Workbook I/O* | ✅ Implemented in `v1.20.0` | Enter Agent Name, generate persistent `UUIDv4`, and optionally set a non-restrictive `role` & `defaultView` (`#agentIdentityModal`); persist identity & workbook-level settings in a hidden `TrackerConfig` Excel sheet. |
 | **3. Team Root Auto-Scaffolding & Startup `.json` Config** | *Config / Onboarding* | ✅ Implemented in `v1.20.0` | Auto-create canonical OneDrive/SharePoint folder tree from a single Team Root handle (`{ create: true }`), store agent identity + subpaths in `.json`, and auto-check `_Config/trackerui-config.json` on startup. |
-| **4. JSON Mirrors, Shared Queue, Wipe Recovery, CSV Export & LedgerUI Appliance** | *Sync / Persistence / Multi-Repo* | ✅ Implemented (`v1.21.0`–`v1.23.0`; `ledgerui.aarontrent.us` Live) | TrackerUI client side implemented & synced (`v1.23.0` zero-friction Active-Today/takeover queue, `📤 Send to Queue`, Team Root link, `ledgerId` manifest, `_ViewOnly_JSON/`, `_State/` recovery, and `.csv` export); **LedgerUI** hosted at `ledgerui.aarontrent.us`. |
+| **4. JSON Mirrors, Shared Queue, Wipe Recovery, CSV Export & LedgerUI Appliance** | *Sync / Persistence / Multi-Repo* | ✅ Implemented (`v1.21.0`–`v1.24.0`; `ledgerui.aarontrent.us` Live) | TrackerUI client side implemented & synced (`v1.24.0` JSON-only mirror architecture, live pre-claim collision scan & timestamped claim audit notes; paired with LedgerUI `v1.3.0` daily `_Ledger/ledger-YYYY-MM-DD.json` audit log & auto-pruning of synced claims/items). |
 | **Custom Color Theming & Accent Palettes** | *Setup → Appearance & Display* | ✅ Implemented in `v1.23.0` | 6 surface color themes (`Slate Navy`, `Midnight Contrast`, `Graphite Neutral`, `Arctic Nord`, `Warm Espresso`, `Deep Forest`) + 8 accent swatches + custom hex picker with WCAG contrast derivation inside **`⚙️ Setup ▾ → Appearance & Display`**. |
 | **Custom Ticket ID Schemas** | *Core UI / Editors* | 📋 Planned | Settings input to define custom ticket formats via Regular Expressions, removing hardcoded validations for greater queue flexibility. |
 | **In-Cell Validation Dropdowns** | *Scratch Sheets* | 📋 Planned | Map IndexedDB validation lists to custom columns using isolated `<select>` nodes that bypass the grid's multi-cell selection event bubbling. |
-| **Charts & Visual Analytics Panel (Phase 1 & 2)** | *Daily Tracker / Scratch Sheets / Supervisor Rollup* | 📋 Planned | Native SVG (zero-dependency) or offline-cached Chart.js visual cards for Daily Request Volume/Status breakdown, Title Tracking Red/Yellow/Green bucket progress, and Multi-Workbook Supervisor Category trends, with optional image/HTML export. |
-| **Supervisor Dashboard Auto-Refresh** | *Supervisor View* | 📋 Planned | A 3-to-5-minute active polling loop (`setInterval`) to traverse the directory and re-parse the master aggregated list, keeping the dashboard current. |
+| **Charts & Visual Analytics Panel** | *Reporting / Statistics* | 🚫 Moved to LedgerUI (`v1.4.0`) | Dropped from TrackerUI; implemented in **LedgerUI** (zero-dependency SVG Status Donut, Agent Workload stacked bars, Category Breakdown, and 14-Day Activity Trend + clickable KPI count filter panels). |
+| **Supervisor Dashboard Auto-Refresh** | *Supervisor / Reporting* | 🚫 Moved to LedgerUI | Dropped from TrackerUI; **LedgerUI** is the dedicated supervisor dashboard with built-in 1m/3m/5m auto-refresh sync. |
+| **`Newest First` Switch Green Active State** | *Controls Bar / UI Polish* | 📋 Planned | Update the `Newest First` (`#btnToggleInverseList`) toggle switch styling so it turns green when enabled (functional ordering already shipped in `v1.24.2`). |
+| **Distinct `Closed` Status Badge Color** | *Table / Status Badges* | 📋 Planned | Differentiate `Closed` requests from `Complete` bright green using a distinct shade such as dark green (avoiding orange/amber, which is used for `Pending`). |
 
 ---
 
-## 2. Newly & Recently Implemented Features (`v1.17.0` – `v1.23.0`)
+## 2. Newly & Recently Implemented Features (`v1.17.0` – `v1.24.0`)
+
+### ♻️ JSON-Only Mirror Cycle, Live Pre-Claim Scan & Daily Audit Ledger (`v1.24.0` / LedgerUI `v1.3.0`)
+- **Status**: ✅ Implemented in `v1.24.0` (TrackerUI) & `v1.3.0` (LedgerUI)
+- **Delivered**:
+  - Retired legacy `(VIEW ONLY).xlsx` dual-writing, Supervisor Folder picker, mirror-lock retry countdown, and `#viewOnlyModal` inspector in TrackerUI so `_ViewOnly_JSON/` is the sole lock-free mirror.
+  - Added live pre-claim `_SharedQueue/claims/` collision scanning and `[MM-DD-YYYY HH:MM AM/PM] Claimed ...` Action Notes stamping in [`js/shared-queue.js`](js/shared-queue.js), keeping manual queue posting (`_SharedQueue/items/`).
+  - Added daily rotated `_Ledger/ledger-YYYY-MM-DD.json` diff-only audit logs (`created`, `claimed`, `claim_confirmed`, `released`, `reassigned`, `status_changed`), IndexedDB `auditEvents` history in `#recordDetailModal`, and automatic pruning of confirmed/completed/released/stale claim files and consumed manual items in LedgerUI `v1.3.0`.
+
+### 🛡️ Foreign Workbook Owner Preservation & Mirror Self-Healing (`v1.23.2`)
+- **Status**: ✅ Implemented in `v1.23.2`
+- **Delivered**:
+  - Added `resolveActiveWorkbookOwnerIdentity()`, `inferExplicitAgentFromWorkbookFileName()`, `inferExplicitAgentFromFolderName()`, and `deterministicAgentUuidFromName()` across [`js/core-ui.js`](js/core-ui.js), [`js/backups-state.js`](js/backups-state.js), [`js/directory-handles.js`](js/directory-handles.js), and [`js/shared-queue.js`](js/shared-queue.js) so viewing/editing another agent's workbook preserves that agent's ownership in `TrackerConfig`, `_ViewOnly_JSON/`, `_SharedQueue/`, and status bar telemetry, while automatically cleaning up stale polluted mirrors and healing polluted `shared-queue.json` entries.
+
+### 👤 Prominent Source-Agent ("Whose Queue") UI & `shared-queue.json` Snapshot Ingestion (`v1.23.1`)
+- **Status**: ✅ Implemented in `v1.23.1`
+- **Delivered**:
+  - Added `mergeSharedQueueSources()` and `resolveQueueItemSourceAgent()` in [`js/shared-queue.js`](js/shared-queue.js) so TrackerUI reads both `_SharedQueue/shared-queue.json` (written by LedgerUI `v1.2.2`) and `_SharedQueue/items/*.json` + live `_SharedQueue/claims/*.json`.
+  - Added `#sqAgentFilterSelect` (**Whose Queue** dropdown), `#sqAgentChipsBar` (1-click teammate queue filter pills), prominent `.sq-card-agent-banner` card headers (`<Agent>'s Queue`, avatar initials, `Active Today` / `Inactive Today`, last tab date, carry/overdue & coordinator overlay pills, and explicit **`⚡ Pull from <FirstName>'s Queue`** buttons).
 
 ### 📥 Zero-Friction SharedQueue Sync, Hardened Auto-Reconnect & Custom Color Theming (`v1.23.0`)
 - **Status**: ✅ Implemented in `v1.23.0`

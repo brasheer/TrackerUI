@@ -19,24 +19,27 @@ function buildWorkspaceDirectoryDescriptors() {
   return {
     teamRootName: teamRootDirHandle ? teamRootDirHandle.name : (cachedTeamRootDirHandle ? cachedTeamRootDirHandle.name : ''),
     agentSubPath: safeAgentFolder ? `Agents/${safeAgentFolder}` : (parentDirHandle ? parentDirHandle.name : ''),
-    supervisorSubPath: supervisorDirHandle ? supervisorDirHandle.name : '',
     templatesSubPath: templatesDirHandle ? templatesDirHandle.name : (teamRootDirHandle ? '_Templates' : ''),
     backupsSubPath: backupsDirHandle ? backupsDirHandle.name : '_Backups',
     lastWorkbookName: workingFileHandle ? workingFileHandle.name : (lastSavedWorkbookName || '')
   };
 }
 
-function buildWorkspaceConfigPayload({ includeDirectoryDescriptors = true } = {}) {
+function buildWorkspaceConfigPayload({ includeDirectoryDescriptors = true, includePersonalIdentity = true } = {}) {
   const payload = {
     schema: 'TrackerUI_WorkspaceConfig_v2',
     appVersion: APP_VERSION,
     exportedAt: new Date().toISOString(),
-    agentIdentity: {
-      agentUuid: agentIdentity.agentUuid,
-      agentName: agentIdentity.agentName,
-      role: agentIdentity.role,
-      defaultView: agentIdentity.defaultView
-    },
+    ...(includePersonalIdentity
+      ? {
+          agentIdentity: {
+            agentUuid: agentIdentity.agentUuid,
+            agentName: agentIdentity.agentName,
+            role: agentIdentity.role,
+            defaultView: agentIdentity.defaultView
+          }
+        }
+      : {}),
     ledgerManifest: {
       ledgerId: typeof getEffectiveActiveLedgerId === 'function' ? getEffectiveActiveLedgerId() : '',
       ledgerName: typeof getEffectiveActiveLedgerName === 'function' ? getEffectiveActiveLedgerName() : ''
@@ -49,7 +52,8 @@ function buildWorkspaceConfigPayload({ includeDirectoryDescriptors = true } = {}
       fontScalePercent,
       autoReconnectEnabled,
       hideCompletedRequests: Boolean(typeof hideCompletedRequests !== 'undefined' && hideCompletedRequests),
-      hideUuidKey: Boolean(typeof hideUuidKey !== 'undefined' && hideUuidKey)
+      hideUuidKey: Boolean(typeof hideUuidKey !== 'undefined' && hideUuidKey),
+      inverseListOrder: Boolean(typeof inverseListOrder !== 'undefined' && inverseListOrder)
     },
     trackerProfiles,
     schemaOverrides: schemaOverridesStore,
@@ -62,7 +66,10 @@ function buildWorkspaceConfigPayload({ includeDirectoryDescriptors = true } = {}
     }
   };
   if (includeDirectoryDescriptors) {
-    payload.directoryDescriptors = buildWorkspaceDirectoryDescriptors();
+    const descs = buildWorkspaceDirectoryDescriptors();
+    payload.directoryDescriptors = includePersonalIdentity
+      ? descs
+      : { ...descs, agentSubPath: '', lastWorkbookName: '' };
   }
   return payload;
 }
@@ -84,12 +91,12 @@ function exportWorkspaceConfigJson() {
   showToast('Exported portable workspace configuration (.json).', 'success');
 }
 
-async function applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck = false, reloadWorkbook = true } = {}) {
+async function applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck = false, reloadWorkbook = true, ignoreIncomingAgentIdentity = false } = {}) {
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('Invalid JSON configuration object.');
   }
 
-  if (parsed.agentIdentity && typeof parsed.agentIdentity === 'object' && typeof saveAgentIdentity === 'function') {
+  if (!ignoreIncomingAgentIdentity && parsed.agentIdentity && typeof parsed.agentIdentity === 'object' && typeof saveAgentIdentity === 'function') {
     const incId = parsed.agentIdentity;
     if (isStartupAutoCheck) {
       // Non-destructive merge on startup: only hydrate fields not yet customized locally
@@ -152,6 +159,9 @@ async function applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck 
     }
     if (typeof parsed.preferences.hideUuidKey === 'boolean' && typeof setHideUuidKeyPreference === 'function') {
       setHideUuidKeyPreference(parsed.preferences.hideUuidKey);
+    }
+    if (typeof parsed.preferences.inverseListOrder === 'boolean' && typeof setInverseListOrderPreference === 'function') {
+      setInverseListOrderPreference(parsed.preferences.inverseListOrder);
     }
   }
 
@@ -318,13 +328,6 @@ function applyAgentDefaultViewOnStartup() {
   if (document.querySelector('.modal-backdrop.open')) return;
 
   if (
-    targetView === 'view-only-inspector' &&
-    typeof openViewOnlyTrackerModal === 'function' &&
-    workingFileHandle &&
-    isActiveProfileMirrorEnabled()
-  ) {
-    openViewOnlyTrackerModal();
-  } else if (
     targetView === 'first-scratch' &&
     Array.isArray(scratchSheets) &&
     scratchSheets.length > 0 &&
@@ -426,7 +429,14 @@ function readTrackerConfigSheetFromWorkbook(wb, fileName) {
   activeWorkbookTrackerConfig = cfg;
 
   // Non-destructive hydration when local profile settings are blank / unconfigured
-  if (!agentIdentity.agentName && cfg.agentName) {
+  const explicitFileOrDirOwner =
+    (typeof inferExplicitAgentFromWorkbookFileName === 'function' ? inferExplicitAgentFromWorkbookFileName(fileName) : '') ||
+    (typeof inferExplicitAgentFromFolderName === 'function' && parentDirHandle ? inferExplicitAgentFromFolderName(parentDirHandle.name) : '');
+  const canHydrateIdentityFromCfg =
+    !explicitFileOrDirOwner ||
+    (typeof normalizeAgentNameKey === 'function' && normalizeAgentNameKey(explicitFileOrDirOwner) === normalizeAgentNameKey(cfg.agentName));
+
+  if (!agentIdentity.agentName && cfg.agentName && canHydrateIdentityFromCfg) {
     const updates = { agentName: cfg.agentName };
     if (cfg.agentUuid && UUID_REGEX.test(cfg.agentUuid.trim())) {
       updates.agentUuid = cfg.agentUuid;
@@ -486,6 +496,9 @@ function readTrackerConfigSheetFromWorkbook(wb, fileName) {
     }
   }
 
+  if (typeof updateStatusBarTelemetry === 'function') {
+    updateStatusBarTelemetry();
+  }
   return cfg;
 }
 
@@ -512,6 +525,17 @@ function syncTrackerConfigSheetBeforeSave(wb = workbook) {
 
   const wbName = workingFileHandle.name;
   const activeProf = getActiveTrackerProfile();
+  const wbOwner = typeof resolveActiveWorkbookOwnerIdentity === 'function'
+    ? resolveActiveWorkbookOwnerIdentity(wb, wbName)
+    : {
+        agentUuid: agentIdentity.agentUuid || '',
+        agentName: agentIdentity.agentName || '',
+        role: agentIdentity.role || 'agent',
+        isForeignWorkbook: false
+      };
+  const ownerDefaultView = wbOwner.isForeignWorkbook
+    ? ((activeWorkbookTrackerConfig && activeWorkbookTrackerConfig.defaultView) || 'daily-tracker')
+    : (agentIdentity.defaultView || 'daily-tracker');
   const savedSchemaOverride = getSavedSchemaOverrideForWorkbook(wbName, activeProfileId);
   const layoutKey = typeof getActiveFormLayoutSchemaKey === 'function' ? getActiveFormLayoutSchemaKey() : '';
   const layoutVal = (layoutKey && formLayoutsStore && formLayoutsStore[layoutKey]) ? formLayoutsStore[layoutKey] : null;
@@ -522,16 +546,15 @@ function syncTrackerConfigSheetBeforeSave(wb = workbook) {
   const kvPairs = [
     ['schemaVersion', 'TrackerUI_WorkbookConfig_v1'],
     ['appVersion', APP_VERSION],
-    ['agentUuid', agentIdentity.agentUuid || ''],
-    ['agentName', agentIdentity.agentName || ''],
-    ['agentRole', agentIdentity.role || 'agent'],
-    ['defaultView', agentIdentity.defaultView || 'daily-tracker'],
+    ['agentUuid', wbOwner.agentUuid || ''],
+    ['agentName', wbOwner.agentName || ''],
+    ['agentRole', wbOwner.role || 'agent'],
+    ['defaultView', ownerDefaultView],
     ['profileId', activeProfileId || DEFAULT_TRACKER_PROFILE_ID],
     ['profileName', activeProf ? activeProf.name : 'Daily Tracker'],
     ['ledgerId', typeof getEffectiveActiveLedgerId === 'function' ? getEffectiveActiveLedgerId() : ''],
     ['ledgerName', typeof getEffectiveActiveLedgerName === 'function' ? getEffectiveActiveLedgerName() : ''],
     ['workbookName', wbName],
-    ['mirrorEnabled', String(isActiveProfileMirrorEnabled())],
     ['jsonMirrorEnabled', String(isActiveProfileJsonMirrorEnabled())],
     ['schemaOverrideJson', savedSchemaOverride ? JSON.stringify(savedSchemaOverride) : ''],
     ['formLayoutKey', layoutKey],
@@ -1012,9 +1035,11 @@ async function restoreWorkbookFromBackupEntry(entry) {
       await deleteHandleFromIDB(stagedKey);
       clearPrimarySaveRetryUI();
 
-      await attemptMirrorWrite(backupBuf, false);
       if (backupRestoreModal) backupRestoreModal.classList.remove('open');
       await scanDirectoryAndLoadWorkbooks(targetHandle.name);
+      if (typeof writeJsonViewOnlyMirror === 'function' && isActiveProfileJsonMirrorEnabled()) {
+        await writeJsonViewOnlyMirror().catch(() => {});
+      }
       showToast(`✅ Restored "${targetHandle.name}" from "${entry.name}".`, 'success');
     } catch (err) {
       console.error('Restore backup error:', err);
@@ -1130,7 +1155,18 @@ function collectTrackerUiLocalStorageSnapshot() {
 }
 
 async function resolveAgentStateDirHandle({ create = false } = {}) {
-  if (parentDirHandle) {
+  const wbOwner = (workbook && workingFileHandle && typeof resolveActiveWorkbookOwnerIdentity === 'function')
+    ? resolveActiveWorkbookOwnerIdentity()
+    : null;
+  const dirOwner = (parentDirHandle && typeof inferExplicitAgentFromFolderName === 'function')
+    ? inferExplicitAgentFromFolderName(parentDirHandle.name)
+    : '';
+  const isForeignDir = Boolean(
+    (wbOwner && wbOwner.isForeignWorkbook) ||
+    (dirOwner && agentIdentity && agentIdentity.agentName && typeof normalizeAgentNameKey === 'function' && normalizeAgentNameKey(dirOwner) !== normalizeAgentNameKey(agentIdentity.agentName))
+  );
+
+  if (parentDirHandle && !isForeignDir) {
     try {
       return await parentDirHandle.getDirectoryHandle('_State', { create });
     } catch (_) { /* ignore */ }
@@ -1297,6 +1333,9 @@ function applyRestoredStateSnapshotPayload(payload) {
   }
   if (typeof setHideUuidKeyPreference === 'function') {
     setHideUuidKeyPreference(localStorage.getItem(HIDE_UUID_KEY_STORAGE_KEY) === 'true', { persist: false });
+  }
+  if (typeof setInverseListOrderPreference === 'function') {
+    setInverseListOrderPreference(localStorage.getItem(INVERSE_LIST_STORAGE_KEY) === 'true', { persist: false });
   }
   syncMirrorCopyCheckboxUI();
   if (typeof syncWorkspaceTabsUI === 'function') syncWorkspaceTabsUI();

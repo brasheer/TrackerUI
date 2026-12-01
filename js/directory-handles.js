@@ -104,11 +104,6 @@ function getActiveTrackerProfile() {
   return found;
 }
 
-function isActiveProfileMirrorEnabled() {
-  const prof = getActiveTrackerProfile();
-  return prof ? prof.mirrorEnabled !== false : true;
-}
-
 function isActiveProfileJsonMirrorEnabled() {
   const prof = getActiveTrackerProfile();
   return prof ? prof.jsonMirrorEnabled !== false : true;
@@ -124,40 +119,9 @@ function persistTrackerProfiles() {
 }
 
 function syncMirrorCopyCheckboxUI() {
-  if (chkEnableMirrorCopy) {
-    chkEnableMirrorCopy.checked = isActiveProfileMirrorEnabled();
-  }
   if (typeof chkEnableJsonMirrorCopy !== 'undefined' && chkEnableJsonMirrorCopy) {
     chkEnableJsonMirrorCopy.checked = isActiveProfileJsonMirrorEnabled();
   }
-}
-
-if (chkEnableMirrorCopy) {
-  syncMirrorCopyCheckboxUI();
-  chkEnableMirrorCopy.addEventListener('change', async (e) => {
-    const prof = getActiveTrackerProfile();
-    if (!prof) return;
-    prof.mirrorEnabled = Boolean(e.target.checked);
-    persistTrackerProfiles();
-    if (!prof.mirrorEnabled) {
-      clearMirrorRetryState();
-    }
-    updateFilePathsBarUI();
-    updateStatusBarTelemetry();
-    if (prof.mirrorEnabled && workbook && workingFileHandle) {
-      try {
-        const buf = await serializeWorkbookBuffer();
-        await attemptMirrorWrite(buf, false);
-      } catch (_) { /* ignore */ }
-    } else {
-      showToast(
-        prof.mirrorEnabled
-          ? `Enabled legacy (VIEW ONLY).xlsx mirroring for "${prof.name}".`
-          : `Disabled legacy (VIEW ONLY).xlsx mirroring for "${prof.name}" (JSON mirror & working file still save).`,
-        'info'
-      );
-    }
-  });
 }
 
 if (typeof chkEnableJsonMirrorCopy !== 'undefined' && chkEnableJsonMirrorCopy) {
@@ -232,29 +196,7 @@ function updateAgentDirUI() {
 }
 
 function updateSupervisorDirUI() {
-  const setLabel = (txt) => {
-    if (supervisorDirLabel) supervisorDirLabel.textContent = txt;
-    else btnSupervisorDir.textContent = txt;
-  };
-  if (supervisorDirHandle) {
-    setLabel(`Supervisor Folder: ${supervisorDirHandle.name}`);
-    btnSupervisorDir.title = `Saving (VIEW ONLY).xlsx copies to "${supervisorDirHandle.name}". Click to change folder.`;
-    btnSupervisorDir.classList.add('custom-active');
-    btnResetSupervisorDir.style.display = 'inline-block';
-  } else if (cachedSupervisorDirHandle) {
-    setLabel(`Reconnect Supervisor: ${cachedSupervisorDirHandle.name}`);
-    btnSupervisorDir.title = `Click to reconnect saved Supervisor folder "${cachedSupervisorDirHandle.name}"`;
-    btnSupervisorDir.classList.add('custom-active');
-    btnResetSupervisorDir.style.display = 'inline-block';
-  } else {
-    setLabel('Supervisor Folder: Same as Agent');
-    btnSupervisorDir.title = 'Select a custom folder where (VIEW ONLY).xlsx copies are saved';
-    btnSupervisorDir.classList.remove('custom-active');
-    btnResetSupervisorDir.style.display = 'none';
-  }
-  updateFilePathsBarUI();
-  updateStatusBarTelemetry();
-  if (typeof syncQueue4ActionStates === 'function') syncQueue4ActionStates();
+  // Legacy (VIEW ONLY).xlsx Supervisor Folder removed in v1.24.0 (_ViewOnly_JSON/ is used instead)
 }
 
 function updateTemplatesDirUI() {
@@ -321,17 +263,9 @@ function updateFilePathsBarUI() {
     ? parentDirHandle.name
     : (cachedDirHandle ? `${cachedDirHandle.name} (cached)` : null);
 
-  const supFolderName = supervisorDirHandle
-    ? supervisorDirHandle.name
-    : (cachedSupervisorDirHandle
-        ? `${cachedSupervisorDirHandle.name} (cached)`
-        : (parentDirHandle ? parentDirHandle.name : (cachedDirHandle ? `${cachedDirHandle.name} (cached)` : null)));
-
   const wbName = workingFileHandle
     ? workingFileHandle.name
     : (lastSavedWorkbookName || null);
-
-  const mirrorEnabled = isActiveProfileMirrorEnabled();
 
   if (menuSelectAgentFolder) {
     if (parentDirHandle && workingFileHandle) {
@@ -343,28 +277,6 @@ function updateFilePathsBarUI() {
     }
   }
 
-  if (btnSupervisorDir) {
-    if (!mirrorEnabled) {
-      btnSupervisorDir.title = 'View-Only mirror disabled for this tracker tab';
-    } else if ((supervisorDirHandle || parentDirHandle) && workingFileHandle) {
-      const mirrorDir = supervisorDirHandle ? supervisorDirHandle.name : parentDirHandle.name;
-      const mirrorFile = workingFileHandle.name.replace(/\.xlsx$/i, '') + ' (VIEW ONLY).xlsx';
-      btnSupervisorDir.title = `View-Only Mirror: ${mirrorDir}\\${mirrorFile}`;
-    } else if (supFolderName && wbName) {
-      const mirrorFile = wbName.replace(/\.xlsx$/i, '') + ' (VIEW ONLY).xlsx';
-      btnSupervisorDir.title = `View-Only Mirror: ${supFolderName}\\${mirrorFile}`;
-    } else {
-      btnSupervisorDir.title = 'Select folder where (VIEW ONLY).xlsx copies are saved';
-    }
-  }
-
-  const canOpenViewOnly = Boolean(mirrorEnabled && (parentDirHandle || supervisorDirHandle) && workingFileHandle);
-  if (btnOpenViewOnly) {
-    btnOpenViewOnly.style.display = canOpenViewOnly ? 'inline-block' : 'none';
-  }
-  if (menuOpenViewOnly) {
-    menuOpenViewOnly.disabled = !canOpenViewOnly;
-  }
   syncMirrorCopyCheckboxUI();
 }
 
@@ -725,6 +637,10 @@ function resetActiveTrackerUIDisconnectedState() {
     btnToggleHideUuid.disabled = true;
     if (typeof syncHideUuidButtonUI === 'function') syncHideUuidButtonUI();
   }
+  if (typeof btnToggleInverseList !== 'undefined' && btnToggleInverseList) {
+    btnToggleInverseList.disabled = true;
+    if (typeof syncInverseListButtonUI === 'function') syncInverseListButtonUI();
+  }
   if (typeof syncQueue4ActionStates === 'function') syncQueue4ActionStates();
   selectedForDelete.clear();
   if (batchActionDock) batchActionDock.style.display = 'none';
@@ -790,63 +706,6 @@ btnReconnect.addEventListener('click', async () => {
       message: 'Read/Write permission was not granted for the folder.'
     });
   }
-});
-
-btnSupervisorDir.addEventListener('click', async () => {
-  closeToolsMenu();
-  try {
-    if (typeof window.showDirectoryPicker !== 'function') {
-      return showModalAlert({
-        title: 'Browser Not Supported',
-        message: 'Your browser does not support showDirectoryPicker. Please use Chrome or Edge over localhost or HTTPS.'
-      });
-    }
-
-    if (cachedSupervisorDirHandle && !supervisorDirHandle) {
-      let perm = await cachedSupervisorDirHandle.queryPermission({ mode: 'readwrite' });
-      if (perm !== 'granted') {
-        perm = await cachedSupervisorDirHandle.requestPermission({ mode: 'readwrite' });
-      }
-      if (perm === 'granted') {
-        supervisorDirHandle = cachedSupervisorDirHandle;
-        updateSupervisorDirUI();
-        showToast(`Reconnected Supervisor export folder: "${supervisorDirHandle.name}"`, 'success');
-        if (workbook && workingFileHandle) {
-          const buf = await serializeWorkbookBuffer();
-          await attemptMirrorWrite(buf, false);
-        }
-        return;
-      }
-    }
-
-    const supDir = await window.showDirectoryPicker({ mode: 'readwrite' });
-    supervisorDirHandle = supDir;
-    cachedSupervisorDirHandle = supDir;
-    await saveHandleToIDB(getProfileIDBKeys(activeProfileId).supervisorKey, supDir);
-    updateSupervisorDirUI();
-    showToast(`Supervisor (VIEW ONLY) export folder set to "${supDir.name}"`, 'success');
-
-    if (workbook && workingFileHandle) {
-      const buf = await serializeWorkbookBuffer();
-      await attemptMirrorWrite(buf, false);
-    }
-  } catch (err) {
-    if (err.name !== 'AbortError') {
-      await showModalAlert({
-        title: 'Supervisor Folder Error',
-        message: 'Could not select Supervisor export folder: ' + err.message
-      });
-    }
-  }
-});
-
-btnResetSupervisorDir.addEventListener('click', async () => {
-  closeToolsMenu();
-  supervisorDirHandle = null;
-  cachedSupervisorDirHandle = null;
-  await deleteHandleFromIDB(getProfileIDBKeys(activeProfileId).supervisorKey);
-  updateSupervisorDirUI();
-  showToast('Supervisor (VIEW ONLY) export reset to Agent workbook folder.', 'info');
 });
 
 if (btnTemplatesDir) {
@@ -1176,6 +1035,12 @@ workbookSelect.addEventListener('change', async () => {
     updateFilePathsBarUI();
     try {
       await loadWorkbookFromDisk();
+      if (typeof resolveActiveWorkbookOwnerIdentity === 'function') {
+        const wbOwner = resolveActiveWorkbookOwnerIdentity();
+        if (wbOwner && wbOwner.isForeignWorkbook && wbOwner.agentName) {
+          showToast(`👤 Viewing ${wbOwner.agentName}'s workbook — saves will preserve ${wbOwner.agentName} as owner.`, 'info');
+        }
+      }
     } catch (err) {
       console.error('Error loading selected workbook:', err);
       await showModalAlert({
@@ -1207,6 +1072,7 @@ function captureActiveProfileSnapshot() {
     workingFileHandle,
     workbook,
     originalArchiveState,
+    activeWorkbookTrackerConfig: activeWorkbookTrackerConfig ? { ...activeWorkbookTrackerConfig } : {},
     allRows: [...allRows],
     dateSheets: [...dateSheets],
     scratchSheets: [...scratchSheets],
@@ -1252,6 +1118,7 @@ function applyProfileSnapshotToGlobals(snap) {
   workingFileHandle = snap.workingFileHandle || null;
   workbook = snap.workbook || null;
   originalArchiveState = snap.originalArchiveState || null;
+  activeWorkbookTrackerConfig = snap.activeWorkbookTrackerConfig ? { ...snap.activeWorkbookTrackerConfig } : {};
   allRows = Array.isArray(snap.allRows) ? [...snap.allRows] : [];
   dateSheets = Array.isArray(snap.dateSheets) ? [...snap.dateSheets] : [];
   scratchSheets = Array.isArray(snap.scratchSheets) ? [...snap.scratchSheets] : [];
@@ -1340,6 +1207,9 @@ function applyProfileSnapshotToGlobals(snap) {
     if (typeof btnToggleHideUuid !== 'undefined' && btnToggleHideUuid) {
       btnToggleHideUuid.disabled = dateSheets.length === 0;
     }
+    if (typeof btnToggleInverseList !== 'undefined' && btnToggleInverseList) {
+      btnToggleInverseList.disabled = dateSheets.length === 0;
+    }
     btnNewEntry.style.display = 'inline-flex';
     btnRollover.style.display = 'inline-flex';
     btnRepairSchema.disabled = false;
@@ -1360,11 +1230,8 @@ function applyProfileSnapshotToGlobals(snap) {
     }
     if (pendingPrimarySaveState) {
       showPrimarySaveRetryUI();
-    } else if (pendingMirrorBuffer) {
-      scheduleMirrorAutoRetry();
     } else {
       clearPrimarySaveRetryUI();
-      clearMirrorRetryState();
       setStatus(`Synced: ${workingFileHandle.name}`, 'ready');
     }
     renderList();
@@ -1491,10 +1358,10 @@ async function createTrackerProfileInteractive() {
     message:
       'Create an independent Tracker Workspace tab for another department or workflow. ' +
       'Each Tracker Tab links to its own folder and automatically adapts to standard or custom Row-1 Excel headers.',
-    selectLabel: 'Supervisor (VIEW ONLY) Mirroring',
+    selectLabel: 'JSON Mirroring (_ViewOnly_JSON/)',
     selectOptions: [
-      { value: 'mirror_on', label: '✅ Enable (VIEW ONLY).xlsx Mirror Copy (Default)' },
-      { value: 'mirror_off', label: '📄 Working File Only (Disable Mirror Copy)' }
+      { value: 'mirror_on', label: '✅ Enable Lock-Free JSON Mirror for LedgerUI (Default)' },
+      { value: 'mirror_off', label: '📄 Working File Only (Disable JSON Mirror)' }
     ],
     defaultSelectValue: 'mirror_on',
     inputLabel: 'Department / Tracker Tab Name',
@@ -1518,8 +1385,8 @@ async function createTrackerProfileInteractive() {
   trackerProfiles.push({
     id: newId,
     name: tabName,
-    mirrorEnabled: mirrorChoice !== 'mirror_off',
-    jsonMirrorEnabled: true,
+    mirrorEnabled: false,
+    jsonMirrorEnabled: mirrorChoice !== 'mirror_off',
     ledgerId: '',
     ledgerName: ''
   });
@@ -1616,29 +1483,48 @@ if (menuRenameTrackerProfile) {
 
 // --- D. Team Root Directory Auto-Scaffolding & Startup .json Config (Queue #3) ---
 async function writeStartupWorkspaceConfigJson() {
-  const payloadJson = JSON.stringify(buildWorkspaceConfigPayload({ includeDirectoryDescriptors: true }), null, 2);
   let wrote = false;
   if (typeof window !== 'undefined') {
     window.__lastTrackerWorkbookWriteAt = Date.now();
   }
   if (teamRootDirHandle) {
     try {
+      const teamPayloadJson = JSON.stringify(
+        buildWorkspaceConfigPayload({ includeDirectoryDescriptors: false, includePersonalIdentity: false }),
+        null,
+        2
+      );
       const cfgDir = await teamRootDirHandle.getDirectoryHandle('_Config', { create: true });
       const cfgFile = await cfgDir.getFileHandle('trackerui-config.json', { create: true });
       const writable = await cfgFile.createWritable();
-      await writable.write(payloadJson);
+      await writable.write(teamPayloadJson);
       await writable.close();
       wrote = true;
     } catch (err) {
       console.warn('Could not write _Config/trackerui-config.json:', err);
     }
   }
-  if (parentDirHandle) {
+  const wbOwner = (typeof resolveActiveWorkbookOwnerIdentity === 'function')
+    ? resolveActiveWorkbookOwnerIdentity()
+    : { isForeignWorkbook: false };
+  const dirOwner = (parentDirHandle && typeof inferExplicitAgentFromFolderName === 'function')
+    ? inferExplicitAgentFromFolderName(parentDirHandle.name)
+    : '';
+  const isForeignDir = Boolean(
+    (wbOwner && wbOwner.isForeignWorkbook) ||
+    (dirOwner && agentIdentity && agentIdentity.agentName && typeof normalizeAgentNameKey === 'function' && normalizeAgentNameKey(dirOwner) !== normalizeAgentNameKey(agentIdentity.agentName))
+  );
+  if (parentDirHandle && !isForeignDir) {
     try {
+      const personalPayloadJson = JSON.stringify(
+        buildWorkspaceConfigPayload({ includeDirectoryDescriptors: true, includePersonalIdentity: true }),
+        null,
+        2
+      );
       const stateDir = await parentDirHandle.getDirectoryHandle('_State', { create: true });
       const stateCfg = await stateDir.getFileHandle('trackerui-config.json', { create: true });
       const writable = await stateCfg.createWritable();
-      await writable.write(payloadJson);
+      await writable.write(personalPayloadJson);
       await writable.close();
       wrote = true;
     } catch (err) {
@@ -1667,20 +1553,43 @@ async function checkAndLoadStartupWorkspaceConfigJson({ fromHandle = null } = {}
   };
 
   let parsed = null;
+  let loadedFromSharedConfig = false;
   if (teamRootDirHandle) {
     parsed = await tryReadConfigFromDir(teamRootDirHandle, '_Config', 'trackerui-config.json');
+    if (parsed) loadedFromSharedConfig = true;
   }
   if (!parsed && (fromHandle || parentDirHandle)) {
     const baseDir = fromHandle || parentDirHandle;
-    parsed =
-      (await tryReadConfigFromDir(baseDir, '_State', 'trackerui-config.json')) ||
-      (await tryReadConfigFromDir(baseDir, '_Config', 'trackerui-config.json')) ||
-      (await tryReadConfigFromDir(baseDir, null, 'trackerui-config.json'));
+    const stateCfg = await tryReadConfigFromDir(baseDir, '_State', 'trackerui-config.json');
+    if (stateCfg) {
+      parsed = stateCfg;
+    } else {
+      const sharedCfg =
+        (await tryReadConfigFromDir(baseDir, '_Config', 'trackerui-config.json')) ||
+        (await tryReadConfigFromDir(baseDir, null, 'trackerui-config.json'));
+      if (sharedCfg) {
+        parsed = sharedCfg;
+        loadedFromSharedConfig = true;
+      }
+    }
   }
   if (!parsed) return false;
 
+  const baseDirName = (fromHandle || parentDirHandle) ? (fromHandle || parentDirHandle).name : '';
+  const dirOwner = (baseDirName && typeof inferExplicitAgentFromFolderName === 'function')
+    ? inferExplicitAgentFromFolderName(baseDirName)
+    : '';
+  const incName = (parsed.agentIdentity && parsed.agentIdentity.agentName) ? parsed.agentIdentity.agentName : '';
+  const conflictsWithDirOwner = Boolean(
+    dirOwner && incName && typeof normalizeAgentNameKey === 'function' && normalizeAgentNameKey(dirOwner) !== normalizeAgentNameKey(incName)
+  );
+
   try {
-    await applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck: true, reloadWorkbook: false });
+    await applyImportedWorkspaceConfigPayload(parsed, {
+      isStartupAutoCheck: true,
+      reloadWorkbook: false,
+      ignoreIncomingAgentIdentity: loadedFromSharedConfig || conflictsWithDirOwner
+    });
     return true;
   } catch (err) {
     console.warn('Startup trackerui-config.json skipped:', err);
@@ -1928,7 +1837,12 @@ async function ensureAgentNameConfiguredOnConnect() {
     writeStartupWorkspaceConfigJson().catch(() => {});
   }
   if (workbook && workingFileHandle) {
-    await saveWorkbookToDisk({ silentLockAlert: true });
+    const wbOwner = typeof resolveActiveWorkbookOwnerIdentity === 'function'
+      ? resolveActiveWorkbookOwnerIdentity()
+      : { isForeignWorkbook: false };
+    if (!wbOwner.isForeignWorkbook) {
+      await saveWorkbookToDisk({ silentLockAlert: true });
+    }
   }
   showToast(`Saved Agent Name "${saved.agentName}" (${saved.agentUuid.slice(0, 8)}...).`, 'success');
   return true;
