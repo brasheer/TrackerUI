@@ -8,7 +8,30 @@ This document records the version release history, major feature rollouts, bug f
 
 ## Version Release History
 
-### `v1.24.2` (Current — `meerkat`)
+### `v1.24.5` (Current — `meerkat`)
+- **📐 Multi-Bidder/Master Wrapping & Bounded `Master # / Bidder #` Column + Resize Fix (`css/styles.css`, `js/tracker-table.js`, `js/backups-state.js`)**:
+  - Added `extractCodeTokens()` and `renderClickableCodeTokensHtml()` in [`js/tracker-table.js`](js/tracker-table.js) so multiple Master/Bidder numbers on one request render as wrapped token chips aligned cleanly inside hanging-indent rows (`.mb-stack` / `.mb-line` / `.mb-tokens`) under `M:` and `B:`, and updated `doesItemMatchFieldFilter()` so clicking any individual token filters matching rows.
+  - Replaced legacy `width: 1%` table-column rules (`th.tracker-master-bidder-th`, `.tracker-row-num-th`, `.select-col`, `.tracker-actions-th`, `.tracker-status-cell`) and `table.has-custom-col-widths { width: max-content; min-width: 100%; }` with explicit bounded widths, wrapping (`td.col-master-bidder`), `overflow: hidden` + `text-overflow: ellipsis`, and `right: 0; width: 6px;` on `.tracker-col-resizer`.
+  - Upgraded Tracker Table column resizing (`[48px..680px]`) to lock full-header pixel snapshots (`_schemaV2: 2`) and set live `table.style.width` sums so dragging left shrinks columns 1:1 with the cursor, while automatically discarding legacy pre-v2 partial/bloated width maps (`{ master_bidder: 680 }`) from `localStorage`, `_State/`, and hidden `TrackerConfig` sheets.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v70'` in [`sw.js`](sw.js) and synced `?v=1.24.5` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.24.4` (`meerkat`)
+- **🐛 UI Bug Fixes — UUID Copy Button & Header Dropdown Stacking (`css/styles.css`)**:
+  - Fixed UUID row `.btn-inline-copy` covering the table's vertical scrollbar when UUID keys are visible: scoped `position: absolute; top: 0; right: 0; bottom: 0; width: 1.25rem; height: 100%; opacity: 0;` strictly to `.cell-copy-group > .btn-inline-copy`, made `.key-chip-copy-group` `position: relative`, and positioned `.key-chip-copy-group > .btn-inline-copy` inline/static next to the compact UUID chip.
+  - Fixed the Workbooks bar (`.tracker-profiles-bar`) covering open `Tools` and `Setup` header menus by adding `position: relative; z-index: 45;` to `header` (above workspace bars `z-index: 24`/`25` and banners `38`/`39`, below modals `50`).
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v69'` in [`sw.js`](sw.js) and synced `?v=1.24.4` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.24.3` (`meerkat`)
+- **📂 Cross-Workbook Prior-Month Rollover (`index.html`, `css/styles.css`, `js/core-ui.js`, `js/directory-handles.js`, `js/schema-mapper.js`, `js/rollover.js`, `js/xlsx-openxml.js`, `js/tracker-table.js`)**:
+  - Added a read-only **Source Tracker Workbook** selector (`#rolloverPriorWorkbookSelect`) inside `#rolloverModal` so Smart Rollover / Sync can carry forward unfinished requests from a previous month's `.xlsx` tracker (including spillover tabs dated on or before the target date, e.g., `12-01-2026` inside November's tracker) while preserving existing UUIDv4 Tracking IDs, chronological Action Notes, and Standard/Template/Custom Department column mappings without mutating the prior file.
+  - Automatically prompts to roll over from the most recent prior-month workbook right after **Create New Monthly Workbook** (`promptCreateNewWorkbook()`), offers **"Rollover unfinished requests from previous tracker"** in **New Daily Tab** (`btnAddBlankTab`) and the empty-tab quick CTA (`#btnEmptyTabRolloverPrev`), and auto-selects the prior workbook in Rollover Modal whenever the active workbook has no prior daily tabs for the chosen target date.
+  - Extended `extractMonthYearWeight()` (`js/directory-handles.js`) and `getWorkbookSeriesKey()` (`js/schema-mapper.js`) to support numeric `YYYY-MM` and `MM-YYYY` monthly workbook names alongside month names, and guarded `unifyHistoricalGroupTrackingIds()` against `_fromExternalWorkbook` entries.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v68'` in [`sw.js`](sw.js) and synced `?v=1.24.3` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.24.2` (`meerkat`)
 - **↕️ Inverse List ("Newest First") Toggle Switch (`index.html`, `js/core-ui.js`, `js/tracker-table.js`, `js/directory-handles.js`, `js/xlsx-openxml.js`, `js/backups-state.js`)**:
   - Added the persistent **`Newest First`** (`#btnToggleInverseList`) toggle switch next to **`Hide ID`** in the Tracker controls toolbar. When enabled, `sortRowsList()` places newer requests (newer daily tabs and higher row numbers) at the top and older requests at the bottom while preserving workbook row order when switched off.
   - Persisted preference via `localStorage` (`trackerui_inverse_list_v1`), portable `.json` workspace configs, and `_State/` snapshots.

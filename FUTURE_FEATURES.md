@@ -45,7 +45,13 @@ This document maintains the roadmap, feature requests, planned enhancements, and
 
 ---
 
-## 2. Newly & Recently Implemented Features (`v1.17.0` – `v1.24.0`)
+## 2. Newly & Recently Implemented Features (`v1.17.0` – `v1.24.3`)
+
+### 📂 Cross-Workbook Prior-Month Rollover (`v1.24.3`)
+- **Status**: ✅ Implemented in `v1.24.3`
+- **Delivered**:
+  - Added read-only external workbook snapshot extraction (`extractExternalWorkbookRolloverSnapshot()` / `loadPriorWorkbookRolloverSnapshot()`), series-aware candidate discovery (`findDefaultPriorWorkbookEntry()`), and cross-workbook `computeRolloverAnalysis()` in [`js/rollover.js`](js/rollover.js) so agents can pull unfinished requests from a previous month's `.xlsx` workbook (including spillover same-date tabs) into a newly created or fresh monthly tracker without mutating the old workbook or restricting next-month tabs inside the same workbook.
+  - Wired automatic post-creation rollover prompting in `promptCreateNewWorkbook()`, empty-tab CTA rollover (`#btnEmptyTabRolloverPrev`), New Daily Tab prior-workbook seeding (`#btnAddBlankTab`), and numeric `YYYY-MM` / `MM-YYYY` month detection in [`js/directory-handles.js`](js/directory-handles.js) and [`js/schema-mapper.js`](js/schema-mapper.js).
 
 ### ♻️ JSON-Only Mirror Cycle, Live Pre-Claim Scan & Daily Audit Ledger (`v1.24.0` / LedgerUI `v1.3.0`)
 - **Status**: ✅ Implemented in `v1.24.0` (TrackerUI) & `v1.3.0` (LedgerUI)

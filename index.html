@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TrackerUI v1.24.2</title>
+  <title>TrackerUI v1.24.5</title>
 
   <!-- PWA Meta & Manifest -->
   <meta name="theme-color" id="metaThemeColor" content="#0f172a">
@@ -18,7 +18,7 @@
 
   <!-- ExcelJS preserves cell styles, column widths, and hidden columns -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-  <link rel="stylesheet" href="css/styles.css?v=1.24.2">
+  <link rel="stylesheet" href="css/styles.css?v=1.24.5">
 </head>
 <body>
 
@@ -32,7 +32,7 @@
         </svg>
       </div>
       <h1>TrackerUI</h1>
-      <span class="version-tag" id="appVersionTag" data-app-version title="TrackerUI v1.24.2 — Click to check for updates &amp; refresh app cache">v1.24.2</span>
+      <span class="version-tag" id="appVersionTag" data-app-version title="TrackerUI v1.24.5 — Click to check for updates &amp; refresh app cache">v1.24.5</span>
     </div>
 
     <div class="header-actions">
@@ -513,7 +513,7 @@
                 </svg>
                 <span>Check for Updates &amp; Clear Cache</span>
               </span>
-              <span class="menu-item-meta" data-app-version>v1.24.2</span>
+              <span class="menu-item-meta" data-app-version>v1.24.5</span>
             </button>
           </div>
         </div>
@@ -1359,6 +1359,15 @@
             <input type="text" id="rolloverTargetDate" placeholder="MM-DD-YYYY" required>
             <div id="rolloverPresetBtns" class="rollover-presets"></div>
           </div>
+        </div>
+
+        <div id="rolloverPriorWbWrap" class="rollover-source-wrap rollover-prior-wb-wrap" style="display:none;">
+          <div class="rollover-source-header">
+            <label for="rolloverPriorWorkbookSelect" class="rollover-source-label">Source Tracker Workbook</label>
+            <span id="rolloverPriorWbBadge" class="key-chip" style="cursor:default; display:none;"></span>
+          </div>
+          <select id="rolloverPriorWorkbookSelect" class="rollover-prior-wb-select"></select>
+          <div id="rolloverPriorWbDesc" class="rollover-source-desc"></div>
         </div>
 
         <div id="rolloverSourceWrap" class="rollover-source-wrap">
@@ -2272,21 +2281,21 @@
     <div class="status-bar-right">
       <span id="statusTimestamp" class="status-meta-item">Waiting for workbook...</span>
       <span class="status-divider">•</span>
-      <span class="status-meta-item" data-app-version title="TrackerUI Application Version">v1.24.2</span>
+      <span class="status-meta-item" data-app-version title="TrackerUI Application Version">v1.24.5</span>
     </div>
   </footer>
 
-  <script src="js/mockMasterAccounts.js?v=1.24.2"></script>
-  <script src="js/core-ui.js?v=1.24.2"></script>
-  <script src="js/directory-handles.js?v=1.24.2"></script>
-  <script src="js/xlsx-openxml.js?v=1.24.2"></script>
-  <script src="js/schema-mapper.js?v=1.24.2"></script>
-  <script src="js/backups-state.js?v=1.24.2"></script>
-  <script src="js/shared-queue.js?v=1.24.2"></script>
-  <script src="js/tracker-table.js?v=1.24.2"></script>
-  <script src="js/request-editors.js?v=1.24.2"></script>
-  <script src="js/spreadsheet-engine.js?v=1.24.2"></script>
-  <script src="js/scratch-sheets.js?v=1.24.2"></script>
-  <script src="js/rollover.js?v=1.24.2"></script>
+  <script src="js/mockMasterAccounts.js?v=1.24.5"></script>
+  <script src="js/core-ui.js?v=1.24.5"></script>
+  <script src="js/directory-handles.js?v=1.24.5"></script>
+  <script src="js/xlsx-openxml.js?v=1.24.5"></script>
+  <script src="js/schema-mapper.js?v=1.24.5"></script>
+  <script src="js/backups-state.js?v=1.24.5"></script>
+  <script src="js/shared-queue.js?v=1.24.5"></script>
+  <script src="js/tracker-table.js?v=1.24.5"></script>
+  <script src="js/request-editors.js?v=1.24.5"></script>
+  <script src="js/spreadsheet-engine.js?v=1.24.5"></script>
+  <script src="js/scratch-sheets.js?v=1.24.5"></script>
+  <script src="js/rollover.js?v=1.24.5"></script>
 </body>
 </html>

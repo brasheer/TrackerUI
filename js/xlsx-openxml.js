@@ -1120,7 +1120,8 @@ async function loadWorkbookFromDisk(preserveSelectedSheet = null, options = {}) 
   }
   btnAddBlankTab.disabled = false;
   if (btnRolloverPrevSheet) {
-    btnRolloverPrevSheet.disabled = dateSheets.length === 0;
+    const hasPriorWbCandidate = typeof findDefaultPriorWorkbookEntry === 'function' && Boolean(findDefaultPriorWorkbookEntry());
+    btnRolloverPrevSheet.disabled = dateSheets.length === 0 && !hasPriorWbCandidate;
   }
   btnRenameTab.disabled = dateSheets.length === 0;
   btnDeleteTab.disabled = dateSheets.length === 0;
@@ -1639,6 +1640,16 @@ async function promptCreateNewWorkbook() {
     if (saved) {
       showToast(`Created new monthly workbook: "${fileName}"`, 'success');
       await scanDirectoryAndLoadWorkbooks(fileName);
+      const priorWb = typeof findDefaultPriorWorkbookEntry === 'function'
+        ? findDefaultPriorWorkbookEntry(fileName)
+        : null;
+      if (priorWb && typeof openRolloverModal === 'function') {
+        openRolloverModal({
+          preferredSourceMode: 'previous',
+          preferredTargetDate: (sheetSelect && sheetSelect.value) || getTodayFormatted(),
+          preferredPriorWorkbookName: priorWb.name
+        });
+      }
     }
   } catch (err) {
     console.error('Error creating new workbook:', err);
@@ -1710,6 +1721,9 @@ btnAddBlankTab.addEventListener('click', async () => {
     : getTodayFormatted();
 
   const hasPriorSheets = dateSheets.length > 0;
+  const priorWbForNewTab = (!hasPriorSheets && typeof findDefaultPriorWorkbookEntry === 'function')
+    ? findDefaultPriorWorkbookEntry()
+    : null;
   const selectOptions = hasPriorSheets
     ? [
         {
@@ -1721,17 +1735,28 @@ btnAddBlankTab.addEventListener('click', async () => {
           label: '📄 Create blank daily tab only (headers & template formulas)'
         }
       ]
-    : null;
+    : (priorWbForNewTab
+        ? [
+            {
+              value: 'rollover_prev_wb',
+              label: `↪ Rollover unfinished requests from previous tracker (${priorWbForNewTab.name})`
+            },
+            {
+              value: 'blank',
+              label: '📄 Create blank daily tab only (headers & template formulas)'
+            }
+          ]
+        : null);
 
   const rawInput = await showModalPrompt({
     title: '➕ New Daily Tab',
     badge: 'MM-DD-YYYY',
-    message: hasPriorSheets
-      ? `Enter the date for the new daily tab and choose whether to roll over unfinished items from the previous sheet or start blank:`
+    message: (hasPriorSheets || priorWbForNewTab)
+      ? `Enter the date for the new daily tab and choose whether to roll over unfinished items from the previous ${hasPriorSheets ? 'sheet' : 'tracker'} or start blank:`
       : 'Enter the date for the new blank daily worksheet tab (cloned from your template headers):',
     selectLabel: 'Initial Tab Contents',
     selectOptions,
-    defaultSelectValue: hasPriorSheets ? 'rollover_prev' : '',
+    defaultSelectValue: hasPriorSheets ? 'rollover_prev' : (priorWbForNewTab ? 'rollover_prev_wb' : ''),
     inputLabel: 'Daily Tab Date (MM-DD-YYYY)',
     defaultValue: suggestedDate,
     placeholder: 'MM-DD-YYYY',
@@ -1804,6 +1829,27 @@ btnAddBlankTab.addEventListener('click', async () => {
         rolledCount++;
       }
     }
+  } else if (creationMode === 'rollover_prev_wb' && priorWbForNewTab && newSheet && typeof loadPriorWorkbookRolloverSnapshot === 'function') {
+    if (typeof createWorkbookBackupSnapshot === 'function' && workingFileHandle) {
+      await createWorkbookBackupSnapshot('pre-rollover', { fileName: workingFileHandle.name, silent: true });
+    }
+    const extSnap = await loadPriorWorkbookRolloverSnapshot(priorWbForNewTab.name, { forceReload: true });
+    const plan = computeRolloverAnalysis(newTabName, false, 'previous', extSnap);
+    prevSourceName = (extSnap && extSnap.fileName) ? extSnap.fileName : priorWbForNewTab.name;
+    if (plan.valid && plan.toRollOver.length > 0) {
+      const targetColMap = getWorksheetColumnMap(newSheet);
+      newSheet.getColumn(targetColMap.trackingCol).hidden = true;
+      if (targetColMap.emailSubjCol) {
+        newSheet.getColumn(targetColMap.emailSubjCol).hidden = false;
+      }
+      let writeRowIdx = getNextEmptyRow(newSheet);
+      for (const item of plan.toRollOver) {
+        const rNum = writeRowIdx++;
+        const r = newSheet.getRow(rNum);
+        writeItemToWorksheetRow(r, rNum, item, targetColMap);
+        rolledCount++;
+      }
+    }
   }
 
   const saved = await saveWorkbookToDisk();
@@ -1813,7 +1859,7 @@ btnAddBlankTab.addEventListener('click', async () => {
     await loadWorkbookFromDisk(newTabName, {
       preserveStatus: saved === 'mirror-locked'
     });
-    if (creationMode === 'rollover_prev' && prevSourceName) {
+    if ((creationMode === 'rollover_prev' || creationMode === 'rollover_prev_wb') && prevSourceName) {
       showToast(
         `Created "${newTabName}" and rolled over ${rolledCount} unfinished request(s) from ${prevSourceName}.`,
         'success'

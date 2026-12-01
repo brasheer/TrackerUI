@@ -1683,6 +1683,10 @@ const rolloverTodayBadge = document.getElementById('rolloverTodayBadge');
 const rolloverFutureBanner = document.getElementById('rolloverFutureBanner');
 const rolloverTargetDate = document.getElementById('rolloverTargetDate');
 const rolloverPresetBtns = document.getElementById('rolloverPresetBtns');
+const rolloverPriorWbWrap = document.getElementById('rolloverPriorWbWrap');
+const rolloverPriorWorkbookSelect = document.getElementById('rolloverPriorWorkbookSelect');
+const rolloverPriorWbBadge = document.getElementById('rolloverPriorWbBadge');
+const rolloverPriorWbDesc = document.getElementById('rolloverPriorWbDesc');
 const rolloverSourceWrap = document.getElementById('rolloverSourceWrap');
 const rolloverSourceGroup = document.getElementById('rolloverSourceGroup');
 const btnRolloverSourcePrev = document.getElementById('btnRolloverSourcePrev');
@@ -2564,7 +2568,7 @@ if (typeof document !== 'undefined') {
 }
 
 // --- 9. APP VERSION, MULTI-TAB INSTANCE LOCKING, CHROME CHECK & PWA SERVICE WORKER ---
-const APP_VERSION = 'v1.24.2';
+const APP_VERSION = 'v1.24.5';
 
 function syncAppVersionDOM() {
   if (typeof document === 'undefined') return;

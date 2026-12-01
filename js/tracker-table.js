@@ -586,8 +586,28 @@ function getActiveTableColSpan() {
   return 4 + getStandardTableColumnsDescriptor().slots.length;
 }
 
-let trackerColResizeState = null; // { colKey, thEl, resizerEl, tableEl, startX, startWidthPx, currentWidthPx } | null
+const TRACKER_COL_MIN_WIDTH_PX = 48;
+const TRACKER_COL_MAX_WIDTH_PX = 680;
+let trackerColResizeState = null; // { colKey, thEl, resizerEl, tableEl, startX, startWidthPx, currentWidthPx, otherColsTotalPx } | null
 let lastTrackerColResizeAt = 0;
+
+function isValidSavedTrackerColWidthMap(entry) {
+  return Boolean(entry && typeof entry === 'object' && !Array.isArray(entry) && entry._schemaV2 === 2);
+}
+
+function getDefaultFallbackPxForColKey(colKey) {
+  switch (String(colKey || '').trim()) {
+    case 'master_bidder': return 128;
+    case 'master':
+    case 'bidder': return 110;
+    case 'date': return 104;
+    case 'status': return 116;
+    case 'actions': return 104;
+    case 'subject':
+    case 'notes': return 260;
+    default: return 130;
+  }
+}
 
 function getActiveTrackerTableColWidthsKey() {
   const profId = (typeof activeProfileId === 'string' && activeProfileId.trim()) ? activeProfileId.trim() : 'default';
@@ -602,22 +622,32 @@ function getSavedTrackerTableColWidths() {
   if (typeof tableColWidthsStore !== 'object' || !tableColWidthsStore) return {};
   const key = getActiveTrackerTableColWidthsKey();
   const entry = tableColWidthsStore[key];
-  return (entry && typeof entry === 'object' && !Array.isArray(entry)) ? entry : {};
+  if (entry !== undefined && !isValidSavedTrackerColWidthMap(entry)) {
+    // Discard pre-v2 partial/polluted width maps (e.g. legacy bloated { master_bidder: 680 })
+    delete tableColWidthsStore[key];
+    if (typeof saveTableColWidthsStore === 'function') {
+      saveTableColWidthsStore();
+    }
+    return {};
+  }
+  return entry ? entry : {};
 }
 
 function setSavedTrackerTableColWidth(colKey, widthPx) {
   if (!colKey || typeof tableColWidthsStore !== 'object' || !tableColWidthsStore) return;
   const storeKey = getActiveTrackerTableColWidthsKey();
-  if (!tableColWidthsStore[storeKey] || typeof tableColWidthsStore[storeKey] !== 'object') {
-    tableColWidthsStore[storeKey] = {};
+  if (!isValidSavedTrackerColWidthMap(tableColWidthsStore[storeKey])) {
+    tableColWidthsStore[storeKey] = { _schemaV2: 2 };
   }
   if (widthPx === null || widthPx === undefined) {
     delete tableColWidthsStore[storeKey][colKey];
-    if (Object.keys(tableColWidthsStore[storeKey]).length === 0) {
+    const remainingCols = Object.keys(tableColWidthsStore[storeKey]).filter(k => k !== '_schemaV2');
+    if (remainingCols.length === 0) {
       delete tableColWidthsStore[storeKey];
     }
   } else {
-    const clamped = Math.max(64, Math.min(680, Math.round(Number(widthPx) || 0)));
+    const clamped = Math.max(TRACKER_COL_MIN_WIDTH_PX, Math.min(TRACKER_COL_MAX_WIDTH_PX, Math.round(Number(widthPx) || 0)));
+    tableColWidthsStore[storeKey]._schemaV2 = 2;
     tableColWidthsStore[storeKey][colKey] = clamped;
   }
   if (typeof saveTableColWidthsStore === 'function') {
@@ -625,27 +655,94 @@ function setSavedTrackerTableColWidth(colKey, widthPx) {
   }
 }
 
+function snapshotCurrentTrackerHeaderWidthsToStore(overrideColKey = null, overrideWidthPx = null) {
+  if (!tableHead || typeof tableColWidthsStore !== 'object' || !tableColWidthsStore) return null;
+  const storeKey = getActiveTrackerTableColWidthsKey();
+  const nextMap = { _schemaV2: 2 };
+  tableHead.querySelectorAll('th[data-col-width-key]').forEach(th => {
+    const k = th.dataset.colWidthKey;
+    if (!k) return;
+    let w;
+    if (overrideColKey && k === overrideColKey && Number.isFinite(Number(overrideWidthPx))) {
+      w = Number(overrideWidthPx);
+    } else {
+      const styleW = parseFloat(th.style.width);
+      const rectW = th.getBoundingClientRect ? th.getBoundingClientRect().width : 0;
+      w = (Number.isFinite(styleW) && styleW > 0)
+        ? styleW
+        : ((Number.isFinite(rectW) && rectW > 0) ? rectW : getDefaultFallbackPxForColKey(k));
+    }
+    nextMap[k] = Math.max(TRACKER_COL_MIN_WIDTH_PX, Math.min(TRACKER_COL_MAX_WIDTH_PX, Math.round(w)));
+  });
+  tableColWidthsStore[storeKey] = nextMap;
+  if (typeof saveTableColWidthsStore === 'function') {
+    saveTableColWidthsStore();
+  }
+  return nextMap;
+}
+
 function applySavedTrackerTableColumnWidths() {
   if (!tableHead) return;
   const tableEl = tableHead.closest('table');
   const saved = getSavedTrackerTableColWidths();
-  const savedKeys = Object.keys(saved);
-  const hasAny = savedKeys.length > 0;
-  if (tableEl) {
-    tableEl.classList.toggle('has-custom-col-widths', hasAny);
-  }
-  tableHead.querySelectorAll('th[data-col-width-key]').forEach(th => {
-    const k = th.dataset.colWidthKey;
-    const w = saved[k];
-    if (Number.isFinite(Number(w)) && Number(w) >= 64) {
-      const clamped = Math.max(64, Math.min(680, Math.round(Number(w))));
-      th.style.width = `${clamped}px`;
-      th.style.minWidth = `${clamped}px`;
-    } else {
+  const savedColKeys = Object.keys(saved).filter(k => k !== '_schemaV2');
+  const hasAny = isValidSavedTrackerColWidthMap(saved) && savedColKeys.length > 0;
+  const rowNumTh = tableHead.querySelector('.tracker-row-num-th');
+  const selectTh = tableHead.querySelector('#thDeleteSelect');
+
+  if (!hasAny) {
+    if (tableEl) {
+      tableEl.classList.remove('has-custom-col-widths');
+      tableEl.style.width = '';
+    }
+    if (rowNumTh) {
+      rowNumTh.style.width = '';
+      rowNumTh.style.minWidth = '';
+      rowNumTh.style.maxWidth = '';
+    }
+    if (selectTh) {
+      selectTh.style.width = '';
+      selectTh.style.minWidth = '';
+      selectTh.style.maxWidth = '';
+    }
+    tableHead.querySelectorAll('th[data-col-width-key]').forEach(th => {
       th.style.width = '';
       th.style.minWidth = '';
-    }
+      th.style.maxWidth = '';
+    });
+    return;
+  }
+
+  let totalPx = 0;
+  if (rowNumTh) {
+    rowNumTh.style.width = '32px';
+    rowNumTh.style.minWidth = '32px';
+    rowNumTh.style.maxWidth = '32px';
+    totalPx += 32;
+  }
+  if (selectTh) {
+    selectTh.style.width = '28px';
+    selectTh.style.minWidth = '28px';
+    selectTh.style.maxWidth = '28px';
+    totalPx += 28;
+  }
+
+  tableHead.querySelectorAll('th[data-col-width-key]').forEach(th => {
+    const k = th.dataset.colWidthKey;
+    const rawW = Number(saved[k]);
+    const w = (Number.isFinite(rawW) && rawW >= TRACKER_COL_MIN_WIDTH_PX)
+      ? Math.max(TRACKER_COL_MIN_WIDTH_PX, Math.min(TRACKER_COL_MAX_WIDTH_PX, Math.round(rawW)))
+      : getDefaultFallbackPxForColKey(k);
+    th.style.width = `${w}px`;
+    th.style.minWidth = `${w}px`;
+    th.style.maxWidth = `${w}px`;
+    totalPx += w;
   });
+
+  if (tableEl) {
+    tableEl.classList.add('has-custom-col-widths');
+    tableEl.style.width = `${totalPx}px`;
+  }
 }
 
 function resetActiveTrackerTableColWidths() {
@@ -671,23 +768,34 @@ function autoFitTrackerTableColumnWidth(thEl) {
   const cellIndex = Array.from(hdrRow.cells).indexOf(thEl);
   if (cellIndex < 0) return;
 
-  let maxChars = (thEl.textContent || '').trim().length + 4;
+  const hdrLines = String(thEl.innerText || thEl.textContent || '')
+    .split(/\r?\n/)
+    .map(s => s.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  let maxChars = Math.max(6, ...hdrLines.map(l => l.length)) + 3;
+
   if (listBody) {
     listBody.querySelectorAll('tr.tracker-main-row').forEach(tr => {
       const td = tr.cells[cellIndex];
       if (!td) return;
-      const txt = (td.textContent || '').replace(/\s+/g, ' ').trim();
-      const firstLineLen = Math.min(80, txt.length);
-      if (firstLineLen > maxChars) maxChars = firstLineLen;
+      const mbLines = td.querySelectorAll ? Array.from(td.querySelectorAll('.mb-line')) : [];
+      const rawLines = mbLines.length > 0
+        ? mbLines.map(el => el.textContent || '')
+        : String(td.innerText || td.textContent || '').split(/\r?\n/);
+      rawLines.forEach(rawLine => {
+        const lineText = String(rawLine || '').replace(/\s+/g, ' ').trim();
+        const capped = Math.min(80, lineText.length);
+        if (capped > maxChars) maxChars = capped;
+      });
     });
   }
-  const fittedPx = Math.max(88, Math.min(460, Math.round(maxChars * 7.6 + 34)));
+  const fittedPx = Math.max(56, Math.min(460, Math.round(maxChars * 7.6 + 30)));
   const saved = getSavedTrackerTableColWidths();
-  // Double-clicking an already auto-fitted column toggles it back to automatic default width
+  // Double-clicking an already auto-fitted column toggles back to default widths
   if (saved[colKey] && Math.abs(saved[colKey] - fittedPx) <= 6) {
     setSavedTrackerTableColWidth(colKey, null);
   } else {
-    setSavedTrackerTableColWidth(colKey, fittedPx);
+    snapshotCurrentTrackerHeaderWidthsToStore(colKey, fittedPx);
   }
   applySavedTrackerTableColumnWidths();
 }
@@ -925,6 +1033,31 @@ function isFieldFilterActive(field, val) {
   );
 }
 
+function extractCodeTokens(rawStr) {
+  const trimmed = String(rawStr || '').trim();
+  if (!trimmed || trimmed === '—') return [];
+  return trimmed
+    .split(/[,;/|\s]+/)
+    .map(s => s.trim())
+    .filter(s => s.length > 0 && s !== '—');
+}
+
+function renderClickableCodeTokensHtml(rawStr, field, label, includeCopy = true) {
+  const trimmed = String(rawStr || '').trim();
+  if (!trimmed || trimmed === '—') return '—';
+  const tokens = extractCodeTokens(trimmed);
+  if (tokens.length === 0) return '—';
+  const copyBtnFn = (includeCopy && typeof renderInlineCopyBtnHtml === 'function') ? renderInlineCopyBtnHtml : () => '';
+  return tokens
+    .map(tok => {
+      const activeClass = isFieldFilterActive(field, tok) ? ' active-filter-match' : '';
+      const copyHtml = copyBtnFn(tok, label);
+      const chipHtml = `<span class="clickable-code${activeClass}" data-filter-field="${escapeHtml(field)}" data-filter-label="${escapeHtml(label)}" data-filter-val="${escapeHtml(tok)}" title="Click to show all requests with ${escapeHtml(label)}: ${escapeHtml(tok)}">${escapeHtml(tok)}</span>`;
+      return copyHtml ? `<span class="cell-copy-group">${chipHtml}${copyHtml}</span>` : chipHtml;
+    })
+    .join(' ');
+}
+
 function renderClickableLotsHtml(lotsStr, includeCopy = true) {
   const trimmed = String(lotsStr || '').trim();
   if (!trimmed || trimmed === '—') return '—';
@@ -980,10 +1113,14 @@ function doesItemMatchFieldFilter(item, filter) {
   switch (filter.field) {
     case 'key':
       return item.key.trim().toLowerCase() === target;
-    case 'master':
-      return item.master.trim().toLowerCase() === target;
-    case 'bidder':
-      return item.bidder.trim().toLowerCase() === target;
+    case 'master': {
+      const mTokens = extractCodeTokens(item.master).map(t => t.toLowerCase());
+      return mTokens.includes(target) || item.master.trim().toLowerCase() === target;
+    }
+    case 'bidder': {
+      const bTokens = extractCodeTokens(item.bidder).map(t => t.toLowerCase());
+      return bTokens.includes(target) || item.bidder.trim().toLowerCase() === target;
+    }
     case 'yard':
       return item.yard.trim().toLowerCase() === target;
     case 'lot': {
@@ -1322,6 +1459,7 @@ function renderList() {
   const colSpan = getActiveTableColSpan();
   if (sorted.length === 0) {
     let prevSheetForEmpty = null;
+    let priorWbForEmpty = null;
     if (
       workbook &&
       scope === 'current' &&
@@ -1337,13 +1475,18 @@ function renderList() {
         .sort((a, b) => parseDateTab(b) - parseDateTab(a));
       if (olderTabs.length > 0) {
         prevSheetForEmpty = olderTabs[0];
+      } else if (typeof findDefaultPriorWorkbookEntry === 'function') {
+        priorWbForEmpty = findDefaultPriorWorkbookEntry();
       }
     }
 
-    const emptyRolloverBtnHtml = prevSheetForEmpty
+    const emptyRolloverLabel = prevSheetForEmpty
+      ? `↪ Rollover Unfinished Requests from ${prevSheetForEmpty}`
+      : (priorWbForEmpty ? `↪ Rollover Unfinished Requests from ${priorWbForEmpty.name}` : '');
+    const emptyRolloverBtnHtml = emptyRolloverLabel
       ? `<div>
            <button type="button" id="btnEmptyTabRolloverPrev" class="btn-rollover btn-sm empty-rollover-cta">
-             ↪ Rollover Unfinished Requests from ${escapeHtml(prevSheetForEmpty)}
+             ${escapeHtml(emptyRolloverLabel)}
            </button>
          </div>`
       : '';
@@ -1375,7 +1518,11 @@ function renderList() {
     const btnEmptyRollover = document.getElementById('btnEmptyTabRolloverPrev');
     if (btnEmptyRollover) {
       btnEmptyRollover.addEventListener('click', () => {
-        openRolloverModal({ preferredSourceMode: 'previous', preferredTargetDate: currentSheet });
+        openRolloverModal({
+          preferredSourceMode: 'previous',
+          preferredTargetDate: currentSheet,
+          preferredPriorWorkbookName: priorWbForEmpty ? priorWbForEmpty.name : null
+        });
       });
     }
 
@@ -1598,8 +1745,6 @@ function renderList() {
 
     const subjectActiveClass = isFieldFilterActive('subject', item.subject) ? ' active-filter-match' : '';
     const brokerActiveClass = isFieldFilterActive('broker', item.broker) ? ' active-filter-match' : '';
-    const masterActiveClass = isFieldFilterActive('master', item.master) ? ' active-filter-match' : '';
-    const bidderActiveClass = isFieldFilterActive('bidder', item.bidder) ? ' active-filter-match' : '';
     const actionActiveClass = isFieldFilterActive('action', item.action) ? ' active-filter-match' : '';
     const yardActiveClass = isFieldFilterActive('yard', item.yard) ? ' active-filter-match' : '';
     const statusActiveClass = isFieldFilterActive('status', item.status) ? ' active-filter-match' : '';
@@ -1618,17 +1763,8 @@ function renderList() {
       ? (brokerCopyHtml ? `<span class="cell-copy-group cell-copy-text">${brokerChipHtml}${brokerCopyHtml}</span>` : brokerChipHtml)
       : '—';
 
-    const masterCopyHtml = isStdColCopyable(4) ? copyBtnFn(item.master, 'Master #') : '';
-    const masterChipHtml = `<span class="clickable-code${masterActiveClass}" data-filter-field="master" data-filter-label="Master #" data-filter-val="${escapeHtml(item.master)}" title="Click to show all requests with Master # ${escapeHtml(item.master)}">${escapeHtml(item.master)}</span>`;
-    const masterHtml = item.master
-      ? (masterCopyHtml ? `<span class="cell-copy-group">${masterChipHtml}${masterCopyHtml}</span>` : masterChipHtml)
-      : '—';
-
-    const bidderCopyHtml = isStdColCopyable(5) ? copyBtnFn(item.bidder, 'Bidder #') : '';
-    const bidderChipHtml = `<span class="clickable-code${bidderActiveClass}" data-filter-field="bidder" data-filter-label="Bidder #" data-filter-val="${escapeHtml(item.bidder)}" title="Click to show all requests with Bidder # ${escapeHtml(item.bidder)}">${escapeHtml(item.bidder)}</span>`;
-    const bidderHtml = item.bidder
-      ? (bidderCopyHtml ? `<span class="cell-copy-group">${bidderChipHtml}${bidderCopyHtml}</span>` : bidderChipHtml)
-      : '—';
+    const masterHtml = renderClickableCodeTokensHtml(item.master, 'master', 'Master #', isStdColCopyable(4));
+    const bidderHtml = renderClickableCodeTokensHtml(item.bidder, 'bidder', 'Bidder #', isStdColCopyable(5));
 
     const actionCopyHtml = isStdColCopyable(6) ? copyBtnFn(item.action, 'Requested Action') : '';
     const actionChipHtml = `<span class="clickable-cell${actionActiveClass}" data-filter-field="action" data-filter-label="Action" data-filter-val="${escapeHtml(item.action)}" title="Click to show all requests with Action: ${escapeHtml(item.action)}">${escapeHtml(item.action)}</span>`;
@@ -1657,9 +1793,16 @@ function renderList() {
           return `<td>${brokerHtml}</td>`;
         case 'master_bidder': {
           if (s.showMaster && s.showBidder) {
-            return `<td class="cell-mono-sm col-master-bidder">M: ${masterHtml}<br>B: ${bidderHtml}</td>`;
+            return `
+              <td class="cell-mono-sm col-master-bidder">
+                <div class="mb-stack">
+                  <div class="mb-line"><span class="mb-prefix">M:</span><div class="mb-tokens">${masterHtml}</div></div>
+                  <div class="mb-line"><span class="mb-prefix">B:</span><div class="mb-tokens">${bidderHtml}</div></div>
+                </div>
+              </td>
+            `;
           }
-          return `<td class="cell-mono-sm col-master-bidder">${s.showMaster ? masterHtml : bidderHtml}</td>`;
+          return `<td class="cell-mono-sm col-master-bidder"><div class="mb-tokens">${s.showMaster ? masterHtml : bidderHtml}</div></td>`;
         }
         case 'action':
           return `<td>${actionHtml}</td>`;
@@ -2390,17 +2533,49 @@ if (tableHead) {
     e.preventDefault();
     e.stopPropagation();
 
-    // Snapshot all current column widths on first custom resize so adjacent columns don't jump
-    if (!tableEl.classList.contains('has-custom-col-widths')) {
-      tableHead.querySelectorAll('th[data-col-width-key]').forEach(otherTh => {
-        const w = Math.max(64, Math.round(otherTh.getBoundingClientRect().width));
-        otherTh.style.width = `${w}px`;
-        otherTh.style.minWidth = `${w}px`;
-      });
-      tableEl.classList.add('has-custom-col-widths');
+    // Snapshot all current column widths in px so adjacent columns don't jump and shrinking reduces total table width 1:1
+    const rowNumTh = tableHead.querySelector('.tracker-row-num-th');
+    const selectTh = tableHead.querySelector('#thDeleteSelect');
+    let otherColsTotalPx = 0;
+    if (rowNumTh) {
+      const rW = Math.max(24, Math.min(48, Math.round(rowNumTh.getBoundingClientRect().width))) || 32;
+      rowNumTh.style.width = `${rW}px`;
+      rowNumTh.style.minWidth = `${rW}px`;
+      rowNumTh.style.maxWidth = `${rW}px`;
+      otherColsTotalPx += rW;
+    }
+    if (selectTh) {
+      const sW = Math.max(24, Math.min(48, Math.round(selectTh.getBoundingClientRect().width))) || 28;
+      selectTh.style.width = `${sW}px`;
+      selectTh.style.minWidth = `${sW}px`;
+      selectTh.style.maxWidth = `${sW}px`;
+      otherColsTotalPx += sW;
     }
 
-    const startW = thEl.getBoundingClientRect().width;
+    let startW = 0;
+    tableHead.querySelectorAll('th[data-col-width-key]').forEach(otherTh => {
+      const k = otherTh.dataset.colWidthKey;
+      const styleW = parseFloat(otherTh.style.width);
+      const rectW = otherTh.getBoundingClientRect ? otherTh.getBoundingClientRect().width : 0;
+      const rawW = (tableEl.classList.contains('has-custom-col-widths') && Number.isFinite(styleW) && styleW > 0)
+        ? styleW
+        : ((Number.isFinite(rectW) && rectW > 0) ? rectW : getDefaultFallbackPxForColKey(k));
+      const clampedW = Math.max(TRACKER_COL_MIN_WIDTH_PX, Math.min(TRACKER_COL_MAX_WIDTH_PX, Math.round(rawW)));
+      otherTh.style.width = `${clampedW}px`;
+      otherTh.style.minWidth = `${clampedW}px`;
+      otherTh.style.maxWidth = `${clampedW}px`;
+      if (otherTh === thEl) {
+        startW = clampedW;
+      } else {
+        otherColsTotalPx += clampedW;
+      }
+    });
+    if (!startW) {
+      startW = getDefaultFallbackPxForColKey(resizer.dataset.resizeColKey);
+    }
+    tableEl.classList.add('has-custom-col-widths');
+    tableEl.style.width = `${otherColsTotalPx + startW}px`;
+
     resizer.classList.add('resizing');
     document.body.classList.add('is-resizing-tracker-col');
     trackerColResizeState = {
@@ -2410,7 +2585,8 @@ if (tableHead) {
       tableEl,
       startX: e.clientX,
       startWidthPx: startW,
-      currentWidthPx: startW
+      currentWidthPx: startW,
+      otherColsTotalPx
     };
   });
 
@@ -2452,10 +2628,14 @@ if (tableHead) {
 window.addEventListener('mousemove', (e) => {
   if (!trackerColResizeState) return;
   const deltaX = e.clientX - trackerColResizeState.startX;
-  const nextW = Math.max(64, Math.min(680, Math.round(trackerColResizeState.startWidthPx + deltaX)));
+  const nextW = Math.max(TRACKER_COL_MIN_WIDTH_PX, Math.min(TRACKER_COL_MAX_WIDTH_PX, Math.round(trackerColResizeState.startWidthPx + deltaX)));
   trackerColResizeState.currentWidthPx = nextW;
   trackerColResizeState.thEl.style.width = `${nextW}px`;
   trackerColResizeState.thEl.style.minWidth = `${nextW}px`;
+  trackerColResizeState.thEl.style.maxWidth = `${nextW}px`;
+  if (trackerColResizeState.tableEl && Number.isFinite(trackerColResizeState.otherColsTotalPx)) {
+    trackerColResizeState.tableEl.style.width = `${trackerColResizeState.otherColsTotalPx + nextW}px`;
+  }
 });
 
 window.addEventListener('mouseup', () => {
@@ -2466,7 +2646,7 @@ window.addEventListener('mouseup', () => {
   if (st.resizerEl) st.resizerEl.classList.remove('resizing');
   document.body.classList.remove('is-resizing-tracker-col');
   if (Math.abs(st.currentWidthPx - st.startWidthPx) >= 2) {
-    setSavedTrackerTableColWidth(st.colKey, st.currentWidthPx);
+    snapshotCurrentTrackerHeaderWidthsToStore(st.colKey, st.currentWidthPx);
   }
 });
 

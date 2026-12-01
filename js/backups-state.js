@@ -233,9 +233,15 @@ async function applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck 
   }
 
   if (parsed.tableColWidths && typeof parsed.tableColWidths === 'object' && !Array.isArray(parsed.tableColWidths)) {
+    const validImportedWidths = {};
+    Object.entries(parsed.tableColWidths).forEach(([k, v]) => {
+      if (v && typeof v === 'object' && !Array.isArray(v) && v._schemaV2 === 2) {
+        validImportedWidths[k] = v;
+      }
+    });
     tableColWidthsStore = isStartupAutoCheck
-      ? { ...parsed.tableColWidths, ...(tableColWidthsStore || {}) }
-      : { ...(tableColWidthsStore || {}), ...parsed.tableColWidths };
+      ? { ...validImportedWidths, ...(tableColWidthsStore || {}) }
+      : { ...(tableColWidthsStore || {}), ...validImportedWidths };
     if (typeof saveTableColWidthsStore === 'function') saveTableColWidthsStore();
     if (typeof applySavedTrackerTableColumnWidths === 'function') applySavedTrackerTableColumnWidths();
   }
@@ -473,7 +479,13 @@ function readTrackerConfigSheetFromWorkbook(wb, fileName) {
   if (cfg.tableColWidthsKey && cfg.tableColWidthsJson) {
     try {
       const parsedWidths = JSON.parse(cfg.tableColWidthsJson);
-      if (parsedWidths && typeof parsedWidths === 'object' && (!tableColWidthsStore || !tableColWidthsStore[cfg.tableColWidthsKey])) {
+      if (
+        parsedWidths &&
+        typeof parsedWidths === 'object' &&
+        !Array.isArray(parsedWidths) &&
+        parsedWidths._schemaV2 === 2 &&
+        (!tableColWidthsStore || !tableColWidthsStore[cfg.tableColWidthsKey])
+      ) {
         if (!tableColWidthsStore || typeof tableColWidthsStore !== 'object') tableColWidthsStore = {};
         tableColWidthsStore[cfg.tableColWidthsKey] = parsedWidths;
         if (typeof saveTableColWidthsStore === 'function') saveTableColWidthsStore();

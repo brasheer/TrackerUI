@@ -924,6 +924,26 @@ function extractMonthYearWeight(fileName, fallbackLastModified) {
       return new Date(year, mIdx, 28).getTime();
     }
   }
+  const scrubbedNumeric = String(fileName || '')
+    .replace(/\.xlsx$/i, '')
+    .replace(/\b\d{1,2}[\s\-_]\d{1,2}[\s\-_]20\d{2}\b/g, ' ')
+    .replace(/\b20\d{2}[\s\-_]\d{1,2}[\s\-_]\d{1,2}\b/g, ' ');
+  const yyyymmMatch = scrubbedNumeric.match(/(?:^|[^\d])(20\d{2})[\s\-_](0?[1-9]|1[0-2])(?=$|[^\d])/);
+  if (yyyymmMatch) {
+    const year = parseInt(yyyymmMatch[1], 10);
+    const mIdx = parseInt(yyyymmMatch[2], 10) - 1;
+    if (!isNaN(year) && mIdx >= 0 && mIdx <= 11) {
+      return new Date(year, mIdx, 28).getTime();
+    }
+  }
+  const mmyyyyMatch = scrubbedNumeric.match(/(?:^|[^\d])(0?[1-9]|1[0-2])[\s\-_](20\d{2})(?=$|[^\d])/);
+  if (mmyyyyMatch) {
+    const mIdx = parseInt(mmyyyyMatch[1], 10) - 1;
+    const year = parseInt(mmyyyyMatch[2], 10);
+    if (!isNaN(year) && mIdx >= 0 && mIdx <= 11) {
+      return new Date(year, mIdx, 28).getTime();
+    }
+  }
   return fallbackLastModified;
 }
 

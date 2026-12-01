@@ -72,6 +72,8 @@ function getWorkbookSeriesKey(fileName) {
     .replace(/\.xlsx$/i, '')
     .replace(/\s*\(view only\)\s*$/i, '')
     .replace(/[\s\-_]+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)[\s\-_]+20\d{2}\b/ig, '')
+    .replace(/(?:^|[\s\-_]+)20\d{2}[\s\-_]+(?:0?[1-9]|1[0-2])(?=$|[\s\-_])/g, '')
+    .replace(/(?:^|[\s\-_]+)(?:0?[1-9]|1[0-2])[\s\-_]+20\d{2}(?=$|[\s\-_])/g, '')
     .trim()
     .toLowerCase();
 }

@@ -275,7 +275,8 @@ header {
   gap: 0.75rem;
   align-items: center;
   justify-content: space-between;
-  z-index: 25;
+  position: relative;
+  z-index: 45;
   box-shadow: var(--shadow-xs);
 }
 
@@ -1434,8 +1435,8 @@ thead#tableHead th {
 .tracker-col-resizer {
   position: absolute;
   top: 0;
-  right: -3px;
-  width: 7px;
+  right: 0;
+  width: 6px;
   height: 100%;
   cursor: col-resize;
   z-index: 9;
@@ -1455,13 +1456,22 @@ body.is-resizing-tracker-col * {
 
 .table-wrap table.has-custom-col-widths {
   table-layout: fixed;
-  width: max-content;
-  min-width: 100%;
+  min-width: 0;
 }
 
 .table-wrap table.has-custom-col-widths th,
 .table-wrap table.has-custom-col-widths td {
+  overflow: hidden;
+  text-overflow: ellipsis;
   overflow-wrap: anywhere;
+  max-width: none;
+}
+
+.table-wrap table.has-custom-col-widths td .cell-copy-group,
+.table-wrap table.has-custom-col-widths td .clickable-code {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 th, td {
@@ -1570,9 +1580,9 @@ tbody#listBody tr {
 }
 
 .tracker-row-num-th {
-  width: 1%;
-  min-width: 1.45rem;
-  max-width: 2rem;
+  width: 2rem;
+  min-width: 1.5rem;
+  max-width: 2.25rem;
   text-align: center !important;
   color: var(--text-muted);
   border-right: 1px solid var(--border);
@@ -1584,9 +1594,9 @@ tbody#listBody tr {
 }
 
 tbody#listBody th.tracker-row-num-cell {
-  width: 1%;
-  min-width: 1.45rem;
-  max-width: 2rem;
+  width: 2rem;
+  min-width: 1.5rem;
+  max-width: 2.25rem;
   text-align: center;
   vertical-align: middle;
   font-size: 0.68rem;
@@ -1634,9 +1644,9 @@ tbody#listBody tr.active-editing-row th.tracker-row-num-cell:first-child {
 
 .select-col, .select-cell,
 .delete-col, .delete-cell {
-  width: 1%;
+  width: 1.75rem;
   min-width: 1.5rem;
-  max-width: 1.75rem;
+  max-width: 2rem;
   padding-left: 0.2rem !important;
   padding-right: 0.2rem !important;
   border-right: 1px solid var(--border);
@@ -1673,14 +1683,63 @@ tbody#listBody tr.active-editing-row th.tracker-row-num-cell:first-child {
   min-width: 15rem;
 }
 
-.col-master-bidder,
 th.tracker-master-bidder-th {
-  width: 1%;
+  width: 8rem;
   white-space: nowrap;
 }
 
+td.col-master-bidder {
+  width: 8rem;
+  max-width: 10.5rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mb-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  min-width: 0;
+}
+
+.mb-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.24rem;
+  min-width: 0;
+}
+
+.mb-prefix {
+  flex-shrink: 0;
+  line-height: 1.45;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.mb-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.16rem 0.24rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+td.col-master-bidder .cell-copy-group {
+  margin: 0;
+  max-width: 100%;
+}
+
+td.col-master-bidder .clickable-code {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .tracker-actions-th {
-  width: 1%;
+  width: 6.5rem;
   white-space: nowrap;
 }
 
@@ -1739,8 +1798,9 @@ tbody#listBody tr.tracker-meta-row.active-editing-row td.tracker-meta-bar-cell {
 }
 
 .key-chip-copy-group {
+  position: relative;
   display: inline-flex;
-  align-items: center;
+  align-items: stretch;
   gap: 0;
 }
 
@@ -1754,7 +1814,7 @@ body.hide-tracker-uuid-keys tbody#listBody tr.tracker-main-row td {
 }
 
 .tracker-status-cell {
-  width: 1%;
+  width: 7.25rem;
   white-space: nowrap;
 }
 
@@ -1787,24 +1847,8 @@ body.hide-tracker-uuid-keys tbody#listBody tr.tracker-main-row td {
 }
 
 .key-chip-copy-group .key-chip.key-chip-compact {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+  border-radius: 0.3rem 0 0 0.3rem;
   border-right: none;
-}
-
-.key-chip-copy-group .btn-inline-copy {
-  padding: 0.05rem 0.28rem;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  border: 1px solid var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
-  line-height: 1.25;
-}
-
-.key-chip-copy-group .btn-inline-copy:hover {
-  background: var(--accent);
-  color: var(--accent-contrast);
 }
 
 .key-chip.key-chip-copyable {
@@ -2375,27 +2419,31 @@ body.hide-tracker-uuid-keys tbody#listBody tr.tracker-main-row.completed-outline
 }
 
 .btn-inline-copy {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  cursor: pointer;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
+  transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.cell-copy-group > .btn-inline-copy {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 1.25rem;
   height: 100%;
-  min-height: 0;
   padding: 0;
   border-radius: 0;
-  background: transparent;
   border: none;
   border-left: 1px solid transparent;
-  box-shadow: none;
-  color: var(--text-muted);
   opacity: 0;
-  cursor: pointer;
   z-index: 1;
-  transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .cell-copy-group:hover > .btn-inline-copy,
@@ -2407,8 +2455,8 @@ body.hide-tracker-uuid-keys tbody#listBody tr.tracker-main-row.completed-outline
   box-shadow: inset 0 0 0 999px var(--code-bg);
 }
 
-.btn-inline-copy:hover:not(:disabled),
-.btn-inline-copy:focus-visible {
+.cell-copy-group > .btn-inline-copy:hover:not(:disabled),
+.cell-copy-group > .btn-inline-copy:focus-visible {
   opacity: 1 !important;
   background: var(--surface);
   border-left-color: var(--accent);
@@ -2416,11 +2464,34 @@ body.hide-tracker-uuid-keys tbody#listBody tr.tracker-main-row.completed-outline
   box-shadow: inset 0 0 0 999px var(--accent-soft-hover);
 }
 
+.key-chip-copy-group > .btn-inline-copy {
+  position: static;
+  width: auto;
+  height: auto;
+  padding: 0.05rem 0.32rem;
+  border-radius: 0 0.3rem 0.3rem 0;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  opacity: 1;
+  line-height: 1.25;
+}
+
+.key-chip-copy-group > .btn-inline-copy:hover:not(:disabled),
+.key-chip-copy-group > .btn-inline-copy:focus-visible {
+  opacity: 1;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: none;
+}
+
 .btn-inline-copy.copied,
 .btn-inline-copy.copied:hover {
   opacity: 1 !important;
   background: var(--surface);
   border-left-color: var(--success-border);
+  border-color: var(--success-border);
   color: var(--success-text);
   box-shadow: inset 0 0 0 999px var(--success-soft);
 }
@@ -3107,6 +3178,17 @@ button.rollover-source-btn.active:hover {
   font-size: 0.75rem;
   color: var(--text-muted);
   line-height: 1.4;
+}
+
+.rollover-prior-wb-wrap.has-prior-active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.rollover-prior-wb-select {
+  width: 100%;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .rollover-option-row {
