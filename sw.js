@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tracker-ui-v70';
+const CACHE_NAME = 'tracker-ui-v71';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -48,7 +48,7 @@ self.addEventListener('install', (event) => {
         ASSETS_TO_CACHE.map(async (url) => {
           const isCrossOrigin = /^https?:\/\//i.test(url) && !url.startsWith(self.location.origin);
           const req = isCrossOrigin
-            ? new Request(url)
+            ? new Request(url, { mode: 'cors', credentials: 'omit' })
             : new Request(url, { cache: 'reload' });
           const res = await fetch(req);
           if (res && res.ok) {

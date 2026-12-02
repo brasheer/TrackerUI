@@ -2568,7 +2568,7 @@ if (typeof document !== 'undefined') {
 }
 
 // --- 9. APP VERSION, MULTI-TAB INSTANCE LOCKING, CHROME CHECK & PWA SERVICE WORKER ---
-const APP_VERSION = 'v1.24.5';
+const APP_VERSION = 'v1.24.6';
 
 function syncAppVersionDOM() {
   if (typeof document === 'undefined') return;

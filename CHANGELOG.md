@@ -8,7 +8,14 @@ This document records the version release history, major feature rollouts, bug f
 
 ## Version Release History
 
-### `v1.24.5` (Current — `meerkat`)
+### `v1.24.6` (Current — `meerkat`)
+- **🔒 Supply-Chain Hardening & GitHub CVE Dependency Tracking (`index.html`, `sw.js`, `js/core-ui.js`, `package.json`, `.github/dependabot.yml`)**:
+  - Added SHA-256 Subresource Integrity (`integrity="sha256-fknaaFiOJQ27i7oZDSyqirN4fMAoS9odiy+AXE33Qsk="`) and `crossorigin="anonymous"` to the `exceljs@4.4.0` CDN `<script>` tag in [`index.html`](index.html), and updated [`sw.js`](sw.js) (`tracker-ui-v71`) to pre-cache cross-origin assets with `{ mode: 'cors', credentials: 'omit' }` so SRI validation succeeds offline.
+  - Added [`package.json`](package.json) (`"exceljs": "4.4.0"`) and [`.github/dependabot.yml`](.github/dependabot.yml) so GitHub Dependency Graph and Dependabot track ExcelJS CVEs automatically without installing `node_modules/`.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v71'` in [`sw.js`](sw.js) and synced `?v=1.24.6` query strings across [`index.html`](index.html) and [`js/core-ui.js`](js/core-ui.js).
+
+### `v1.24.5` (`meerkat`)
 - **📐 Multi-Bidder/Master Wrapping & Bounded `Master # / Bidder #` Column + Resize Fix (`css/styles.css`, `js/tracker-table.js`, `js/backups-state.js`)**:
   - Added `extractCodeTokens()` and `renderClickableCodeTokensHtml()` in [`js/tracker-table.js`](js/tracker-table.js) so multiple Master/Bidder numbers on one request render as wrapped token chips aligned cleanly inside hanging-indent rows (`.mb-stack` / `.mb-line` / `.mb-tokens`) under `M:` and `B:`, and updated `doesItemMatchFieldFilter()` so clicking any individual token filters matching rows.
   - Replaced legacy `width: 1%` table-column rules (`th.tracker-master-bidder-th`, `.tracker-row-num-th`, `.select-col`, `.tracker-actions-th`, `.tracker-status-cell`) and `table.has-custom-col-widths { width: max-content; min-width: 100%; }` with explicit bounded widths, wrapping (`td.col-master-bidder`), `overflow: hidden` + `text-overflow: ellipsis`, and `right: 0; width: 6px;` on `.tracker-col-resizer`.
