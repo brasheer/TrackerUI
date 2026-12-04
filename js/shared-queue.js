@@ -253,36 +253,69 @@ function extractMirrorRecordsFromWorkbook(wb) {
     const latest = entries[entries.length - 1];
     const first = entries[0];
     const uniqueSheets = new Set(entries.map(e => e.sheetName));
-    const timeline = entries.map(e => ({
-      date: e.sheetName,
-      sheetName: e.sheetName,
-      rowNumber: e.rowNumber,
-      status: e.status || '',
-      notes: e.notes || ''
-    }));
-    const aggregatedNotes = entries
-      .filter(e => e.notes && e.notes.trim() !== '')
-      .map(e => `[${e.sheetName}] ${e.notes.trim()}`)
-      .join('\n');
+    const timeline = entries.map(e => {
+      const normalizedEntryNotes = typeof normalizeNotesBlockUniform === 'function'
+        ? normalizeNotesBlockUniform(e.notes || '', e.sheetName)
+        : (e.notes || '');
+      let entryOverdue = false;
+      if (typeof evaluateRequestOverdueMetrics === 'function') {
+        const entryEv = evaluateRequestOverdueMetrics(
+          entries.filter(x => parseDateTab(x.sheetName) <= parseDateTab(e.sheetName)),
+          e.sheetName,
+          e.status
+        );
+        entryOverdue = Boolean(
+          (typeof isCompletedStatus !== 'function' || !isCompletedStatus(e.status)) &&
+          ((typeof isOverdueStatus === 'function' && isOverdueStatus(e.status)) || (entryEv && entryEv.qualifiesForAutoOverdue))
+        );
+      } else {
+        entryOverdue = /overdue/i.test(e.status || '');
+      }
+      return {
+        date: e.sheetName,
+        sheetName: e.sheetName,
+        rowNumber: e.rowNumber,
+        status: e.status || '',
+        isOverdue: entryOverdue,
+        notes: normalizedEntryNotes
+      };
+    });
+
+    const aggregatedNotes = typeof mergeChronologicalActionNotes === 'function'
+      ? mergeChronologicalActionNotes(entries)
+      : (typeof mergeNotesChronologically === 'function'
+          ? mergeNotesChronologically(entries.map(e => e.notes).filter(Boolean), latest.sheetName)
+          : entries
+              .filter(e => e.notes && e.notes.trim() !== '')
+              .map(e => `[${e.sheetName}] ${e.notes.trim()}`)
+              .join('\n'));
 
     let overdueInfo = { isOverdue: false, reason: '' };
-    if (typeof evaluateRequestOverdueMetrics === 'function') {
-      const ev = evaluateRequestOverdueMetrics({
-        status: latest.status,
-        firstSeenDate: first.sheetName,
-        carryCount: uniqueSheets.size,
-        targetDateStr: latest.sheetName
-      });
-      overdueInfo = {
-        isOverdue: Boolean(ev && (ev.isOverdue || ev.alreadyOverdue)),
-        reason: (ev && ev.reason) || ''
-      };
+    const latestCompleted = typeof isCompletedStatus === 'function' && isCompletedStatus(latest.status);
+    if (!latestCompleted && typeof evaluateRequestOverdueMetrics === 'function') {
+      const ev = evaluateRequestOverdueMetrics(entries, latest.sheetName, latest.status);
+      const isStatusOvd = typeof isOverdueStatus === 'function' && isOverdueStatus(latest.status);
+      const isOvd = Boolean(isStatusOvd || (ev && ev.qualifiesForAutoOverdue));
+      let reason = '';
+      if (isStatusOvd) reason = 'Marked Overdue';
+      else if (ev && ev.qualifiesForAutoOverdue) {
+        reason = ev.ageDays > SMART_OVERDUE_MAX_AGE_DAYS
+          ? `Open ${ev.ageDays}d (>${SMART_OVERDUE_MAX_AGE_DAYS}d)`
+          : `Carried ${ev.carryCount}x (>=${SMART_OVERDUE_MIN_CARRIES}x)`;
+      }
+      overdueInfo = { isOverdue: isOvd, reason };
     }
 
     const accessedMs = typeof getRowLastAccessedMs === 'function' ? getRowLastAccessedMs(trackingUuid) : 0;
     const actionCat = typeof resolveActionParentCategory === 'function'
       ? resolveActionParentCategory(latest.action || '')
       : '';
+    const flagState = typeof getRowFlagState === 'function'
+      ? getRowFlagState(trackingUuid)
+      : { flagged: false, flagUpdatedAt: '', flaggedBy: '' };
+    const isEffectivelyFlagged = typeof isRowFlagged === 'function'
+      ? isRowFlagged(trackingUuid)
+      : Boolean(flagState.flagged);
 
     records.push({
       trackingUuid,
@@ -298,8 +331,11 @@ function extractMirrorRecordsFromWorkbook(wb) {
       actionCategory: actionCat || '',
       yardNumber: latest.yard || '',
       lotNumbers: latest.lots || '',
-      notes: aggregatedNotes || latest.notes || '',
+      notes: aggregatedNotes || (typeof normalizeNotesBlockUniform === 'function' ? normalizeNotesBlockUniform(latest.notes || '', latest.sheetName) : (latest.notes || '')),
       status: latest.status || '',
+      flagged: Boolean(flagState.flagUpdatedAt ? flagState.flagged : isEffectivelyFlagged),
+      flagUpdatedAt: flagState.flagUpdatedAt || '',
+      flaggedBy: flagState.flaggedBy || '',
       customValues: latest.customValues || {},
       firstSeenDate: first.sheetName,
       lastSeenDate: latest.sheetName,
@@ -869,7 +905,378 @@ async function scanSharedQueueState() {
   const availableCount = items.filter(i => i.isAvailableToClaim).length;
   updateSharedQueueCountBadge(availableCount);
   renderSharedQueueFolderAndMismatchBanners();
+  await syncLedgerOverlaysAndBidirectionalNotes({
+    queueItems: items,
+    applyWorkbookNotes: true
+  }).catch((err) => {
+    console.warn('Could not sync LedgerUI overlays / bidirectional notes:', err);
+  });
   return items;
+}
+
+// --- BIDIRECTIONAL LEDGER OVERLAYS, FLAGS & NOTES SYNC (_Ledger/ & shared-queue.json) ---
+let overlayNoteSyncInFlight = false;
+
+function normalizeOverlayNoteEntry(rawNote, fallbackActorName = 'Coordinator', fallbackActorUuid = '', fallbackTs = '') {
+  if (!rawNote) return null;
+  if (typeof rawNote === 'string') {
+    const parsed = typeof parseUniformNoteLine === 'function' ? parseUniformNoteLine(rawNote) : null;
+    const core = parsed ? parsed.coreText : rawNote.trim();
+    if (!core) return null;
+    const ts = fallbackTs || new Date().toISOString();
+    const formattedStamp = (parsed && parsed.canonicalStamp) ||
+      (typeof formatUniformTimestamp === 'function' ? formatUniformTimestamp(ts) : getTodayFormatted());
+    return {
+      noteId: `legacy_${core.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 40)}`,
+      timestamp: ts,
+      formattedStamp,
+      authorUuid: fallbackActorUuid || '',
+      authorName: fallbackActorName || 'Coordinator',
+      text: core
+    };
+  }
+  const text = String(rawNote.text || '').trim();
+  if (!text) return null;
+  const ts = String(rawNote.timestamp || fallbackTs || '').trim();
+  const formattedStamp = String(rawNote.formattedStamp || '').trim() ||
+    (typeof formatUniformTimestamp === 'function' && ts ? formatUniformTimestamp(ts) : (typeof formatUniformTimestamp === 'function' ? formatUniformTimestamp(new Date()) : getTodayFormatted()));
+  const noteId = String(rawNote.noteId || '').trim() ||
+    `note_${text.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32)}_${formattedStamp.replace(/[^0-9]/g, '')}`;
+  return {
+    noteId,
+    timestamp: ts,
+    formattedStamp,
+    authorUuid: String(rawNote.authorUuid || fallbackActorUuid || '').trim().toLowerCase(),
+    authorName: String(rawNote.authorName || fallbackActorName || 'Coordinator').trim() || 'Coordinator',
+    text
+  };
+}
+
+function formatOverlayNoteAsTrackerLine(noteObj) {
+  if (!noteObj || !noteObj.text) return '';
+  const stamp = noteObj.formattedStamp || (typeof formatUniformTimestamp === 'function' ? formatUniformTimestamp(noteObj.timestamp || Date.now()) : getTodayFormatted());
+  const cleanText = String(noteObj.text || '').trim();
+  const author = String(noteObj.authorName || '').trim();
+  if (!author || cleanText.startsWith(`(${author})`)) {
+    return `[${stamp}] ${cleanText}`;
+  }
+  return `[${stamp}] (${author}) ${cleanText}`;
+}
+
+function stripOptionalAuthorPrefix(normCoreText) {
+  return String(normCoreText || '').replace(/^\([^)]{1,60}\)\s+/, '').trim();
+}
+
+async function resolveLedgerDirHandle() {
+  const candidates = [teamRootDirHandle, parentDirHandle].filter(Boolean);
+  for (const dir of candidates) {
+    try {
+      return await dir.getDirectoryHandle('_Ledger', { create: false });
+    } catch (_) { /* try next */ }
+  }
+  return null;
+}
+
+async function readLedgerOverlaysFromTeamRoot(queueItems = null) {
+  const mergedByUuid = new Map();
+  const activeLedgerId = getEffectiveActiveLedgerId();
+
+  const ingestOverlayDoc = (tid, ov, actorUuid = '', actorName = '', docUpdatedAt = '') => {
+    const cleanTid = String(tid || '').trim().toLowerCase();
+    if (!cleanTid || !ov || typeof ov !== 'object') return;
+    let bucket = mergedByUuid.get(cleanTid);
+    if (!bucket) {
+      bucket = {
+        trackingUuid: cleanTid,
+        tags: new Set(),
+        flagActors: [],
+        statusActors: [],
+        notesMap: new Map(),
+        updatedAt: ''
+      };
+      mergedByUuid.set(cleanTid, bucket);
+    }
+
+    (Array.isArray(ov.tags) ? ov.tags : []).forEach(t => {
+      const cleanT = String(t || '').trim();
+      if (cleanT) bucket.tags.add(cleanT);
+    });
+
+    if (ov.flagged !== undefined || ov.flagUpdatedAt) {
+      bucket.flagActors.push({
+        flagged: Boolean(ov.flagged),
+        flagUpdatedAt: String(ov.flagUpdatedAt || ''),
+        flaggedBy: String(ov.flaggedBy || actorName || '')
+      });
+    }
+
+    if (ov.statusOverride || ov.statusUpdatedAt) {
+      bucket.statusActors.push({
+        statusOverride: String(ov.statusOverride || '').trim(),
+        statusBase: String(ov.statusBase || '').trim(),
+        statusUpdatedAt: String(ov.statusUpdatedAt || ''),
+        statusUpdatedBy: String(ov.statusUpdatedBy || actorName || '')
+      });
+    }
+
+    const rawNotesArr = Array.isArray(ov.ledgerNotes) ? ov.ledgerNotes : [];
+    rawNotesArr.forEach(n => {
+      const norm = normalizeOverlayNoteEntry(n, actorName || 'Coordinator', actorUuid, ov.noteUpdatedAt || ov.updatedAt || docUpdatedAt);
+      if (norm && !bucket.notesMap.has(norm.noteId)) {
+        bucket.notesMap.set(norm.noteId, norm);
+      }
+    });
+    if (rawNotesArr.length === 0 && ov.ledgerNote && String(ov.ledgerNote).trim()) {
+      String(ov.ledgerNote).split(/\r?\n/).forEach(line => {
+        const norm = normalizeOverlayNoteEntry(line, actorName || 'Coordinator', actorUuid, ov.noteUpdatedAt || ov.updatedAt || docUpdatedAt);
+        if (norm && !bucket.notesMap.has(norm.noteId)) {
+          bucket.notesMap.set(norm.noteId, norm);
+        }
+      });
+    }
+
+    const upd = String(ov.updatedAt || docUpdatedAt || '');
+    if (upd && (!bucket.updatedAt || Date.parse(upd) > Date.parse(bucket.updatedAt))) {
+      bucket.updatedAt = upd;
+    }
+  };
+
+  // 1. Direct _Ledger/overlays_*.json files (most immediate source of truth)
+  const ledgerDir = await resolveLedgerDirHandle();
+  if (ledgerDir) {
+    try {
+      for await (const entry of ledgerDir.values()) {
+        if (entry.kind !== 'file' || !/^overlays_.*\.json$/i.test(entry.name)) continue;
+        try {
+          const parsed = JSON.parse(await (await entry.getFile()).text());
+          if (!parsed || parsed.schemaVersion !== 'ledgerui.overlay.v1') continue;
+          const ovLedger = String(parsed.ledgerId || '').trim().toLowerCase();
+          if (activeLedgerId && ovLedger && ovLedger !== activeLedgerId) continue;
+          const actorUuid = String(parsed.actorUuid || '').trim().toLowerCase();
+          const actorName = String(parsed.actorName || 'Coordinator').trim();
+          const docUpd = String(parsed.updatedAt || '');
+          const overlaysObj = parsed.overlays && typeof parsed.overlays === 'object' ? parsed.overlays : {};
+          Object.entries(overlaysObj).forEach(([tid, ov]) => {
+            ingestOverlayDoc(tid, ov, actorUuid, actorName, docUpd);
+          });
+        } catch (_) { /* skip malformed overlay file */ }
+      }
+    } catch (_) { /* ignore unreadable _Ledger */ }
+  }
+
+  // 2. Fallback / supplement from consolidated _SharedQueue/shared-queue.json items[].overlay
+  const qList = Array.isArray(queueItems) ? queueItems : sharedQueueModalEntries;
+  (qList || []).forEach(item => {
+    if (item && item.trackingUuid && item.overlay && typeof item.overlay === 'object') {
+      ingestOverlayDoc(
+        item.trackingUuid,
+        item.overlay,
+        '',
+        item.overlay.flaggedBy || item.overlay.statusUpdatedBy || 'Coordinator',
+        item.overlay.updatedAt || item.updatedAt || ''
+      );
+    }
+  });
+
+  const outMap = new Map();
+  mergedByUuid.forEach((bucket, tid) => {
+    bucket.flagActors.sort((a, b) => (Date.parse(b.flagUpdatedAt || '') || 0) - (Date.parse(a.flagUpdatedAt || '') || 0));
+    const topFlag = bucket.flagActors[0] || null;
+    bucket.statusActors.sort((a, b) => (Date.parse(b.statusUpdatedAt || '') || 0) - (Date.parse(a.statusUpdatedAt || '') || 0));
+    const topStatus = bucket.statusActors[0] || null;
+
+    const ledgerNotes = Array.from(bucket.notesMap.values()).sort((a, b) => {
+      const tA = Date.parse(a.timestamp || '') || 0;
+      const tB = Date.parse(b.timestamp || '') || 0;
+      return tA - tB;
+    });
+    const noteUpdatedAt = ledgerNotes.reduce((latest, n) => {
+      return (!latest || (Date.parse(n.timestamp || '') || 0) > (Date.parse(latest) || 0)) ? n.timestamp : latest;
+    }, '');
+
+    outMap.set(tid, {
+      trackingUuid: tid,
+      tags: Array.from(bucket.tags),
+      flagged: topFlag ? Boolean(topFlag.flagged) : false,
+      flagUpdatedAt: topFlag ? topFlag.flagUpdatedAt : '',
+      flaggedBy: topFlag ? topFlag.flaggedBy : '',
+      statusOverride: topStatus ? topStatus.statusOverride : '',
+      statusBase: topStatus ? topStatus.statusBase : '',
+      statusUpdatedAt: topStatus ? topStatus.statusUpdatedAt : '',
+      statusUpdatedBy: topStatus ? topStatus.statusUpdatedBy : '',
+      ledgerNotes,
+      ledgerNote: ledgerNotes.map(formatOverlayNoteAsTrackerLine).filter(Boolean).join('\n'),
+      noteUpdatedAt,
+      updatedAt: bucket.updatedAt
+    });
+  });
+  return outMap;
+}
+
+async function syncLedgerOverlaysAndBidirectionalNotes({ queueItems = null, applyWorkbookNotes = true } = {}) {
+  if (overlayNoteSyncInFlight) return { updatedFlags: 0, mergedNotesCount: 0 };
+  overlayNoteSyncInFlight = true;
+  try {
+    const incomingMap = await readLedgerOverlaysFromTeamRoot(queueItems);
+    if (!ledgerOverlaysStore || typeof ledgerOverlaysStore !== 'object') {
+      ledgerOverlaysStore = {};
+    }
+
+    let overlayCacheChanged = false;
+    let updatedFlags = 0;
+
+    incomingMap.forEach((ov, tid) => {
+      const prevJson = JSON.stringify(ledgerOverlaysStore[tid] || null);
+      const nextJson = JSON.stringify(ov);
+      if (prevJson !== nextJson) {
+        ledgerOverlaysStore[tid] = ov;
+        overlayCacheChanged = true;
+      }
+      if (ov.flagUpdatedAt && typeof getRowFlagState === 'function' && typeof setRowFlagState === 'function') {
+        const localFlag = getRowFlagState(tid);
+        const ovMs = Date.parse(ov.flagUpdatedAt) || 0;
+        const locMs = Date.parse(localFlag.flagUpdatedAt || '') || 0;
+        if (ovMs > locMs && (Boolean(ov.flagged) !== Boolean(localFlag.flagged) || !localFlag.flagUpdatedAt)) {
+          setRowFlagState(tid, Boolean(ov.flagged), {
+            updatedAt: ov.flagUpdatedAt,
+            flaggedBy: ov.flaggedBy || 'Coordinator',
+            persist: true
+          });
+          updatedFlags++;
+        }
+      }
+    });
+
+    if (overlayCacheChanged && typeof saveLedgerOverlaysStore === 'function') {
+      saveLedgerOverlaysStore();
+    }
+
+    let mergedNotesCount = 0;
+    const wbOwner = (typeof workbook !== 'undefined' && workbook && typeof workingFileHandle !== 'undefined' && workingFileHandle && typeof resolveActiveWorkbookOwnerIdentity === 'function')
+      ? resolveActiveWorkbookOwnerIdentity()
+      : null;
+    const canWriteWorkbookNotes = Boolean(
+      applyWorkbookNotes &&
+      typeof workbook !== 'undefined' && workbook &&
+      typeof workingFileHandle !== 'undefined' && workingFileHandle &&
+      !(typeof isLockedByOtherTab !== 'undefined' && isLockedByOtherTab) &&
+      !(typeof pendingPrimarySaveState !== 'undefined' && pendingPrimarySaveState) &&
+      (!wbOwner || !wbOwner.isForeignWorkbook) &&
+      typeof allRows !== 'undefined' && Array.isArray(allRows) && allRows.length > 0
+    );
+
+    if (canWriteWorkbookNotes && incomingMap.size > 0) {
+      const rowsByTid = new Map();
+      allRows.forEach(r => {
+        const tid = String(r.key || '').trim().toLowerCase();
+        if (!tid) return;
+        if (!rowsByTid.has(tid)) rowsByTid.set(tid, []);
+        rowsByTid.get(tid).push(r);
+      });
+
+      const mutatedTabs = new Set();
+      rowsByTid.forEach((entries, tid) => {
+        const ov = incomingMap.get(tid);
+        if (!ov || !Array.isArray(ov.ledgerNotes) || ov.ledgerNotes.length === 0) return;
+
+        entries.sort((a, b) => {
+          const d = parseDateTab(a.sheetName) - parseDateTab(b.sheetName);
+          return d !== 0 ? d : (a.rowNumber || 0) - (b.rowNumber || 0);
+        });
+        const latestRow = entries[entries.length - 1];
+        const ws = workbook.getWorksheet(latestRow.sheetName);
+        if (!ws) return;
+        const colMap = getWorksheetColumnMap(ws);
+        if (!colMap.notesCol) return;
+
+        // Gather normalized core text already present anywhere in this request's daily tabs
+        const existingCores = new Set();
+        entries.forEach(e => {
+          String(e.notes || '').split(/\r?\n/).forEach(line => {
+            const p = typeof parseUniformNoteLine === 'function' ? parseUniformNoteLine(line) : null;
+            if (p && p.normCore) {
+              existingCores.add(p.normCore);
+              existingCores.add(stripOptionalAuthorPrefix(p.normCore));
+            }
+          });
+        });
+
+        const newFormattedLines = [];
+        ov.ledgerNotes.forEach(n => {
+          if (!n || !n.text) return;
+          if (typeof isOverlayNoteSynced === 'function' && isOverlayNoteSynced(tid, n.noteId)) {
+            return;
+          }
+          const normTxt = n.text.toLowerCase().replace(/\s+/g, ' ').trim();
+          const formatted = formatOverlayNoteAsTrackerLine(n);
+          const parsedFmt = typeof parseUniformNoteLine === 'function' ? parseUniformNoteLine(formatted) : null;
+          const alreadyInNotes =
+            existingCores.has(normTxt) ||
+            existingCores.has(stripOptionalAuthorPrefix(normTxt)) ||
+            (parsedFmt && (existingCores.has(parsedFmt.normCore) || existingCores.has(stripOptionalAuthorPrefix(parsedFmt.normCore))));
+
+          if (alreadyInNotes) {
+            if (typeof markOverlayNoteSynced === 'function') markOverlayNoteSynced(tid, n.noteId);
+            return;
+          }
+          newFormattedLines.push({ noteId: n.noteId, line: formatted });
+        });
+
+        if (newFormattedLines.length === 0) return;
+
+        const mergedNotes = typeof mergeNotesChronologically === 'function'
+          ? mergeNotesChronologically([latestRow.notes || '', ...newFormattedLines.map(x => x.line)], latestRow.sheetName)
+          : [latestRow.notes || '', ...newFormattedLines.map(x => x.line)].filter(Boolean).join('\n');
+
+        const excelRow = ws.getRow(latestRow.rowNumber);
+        const nextCustom = latestRow.customValues ? { ...latestRow.customValues } : null;
+        if (nextCustom && colMap.notesCol) {
+          nextCustom[`col_${colMap.notesCol}`] = mergedNotes;
+        }
+        writeItemToWorksheetRow(excelRow, latestRow.rowNumber, {
+          ...latestRow,
+          notes: mergedNotes,
+          customValues: nextCustom
+        }, colMap);
+
+        latestRow.notes = mergedNotes;
+        if (latestRow.customValues && colMap.notesCol) {
+          latestRow.customValues[`col_${colMap.notesCol}`] = mergedNotes;
+        }
+        newFormattedLines.forEach(x => {
+          if (typeof markOverlayNoteSynced === 'function') markOverlayNoteSynced(tid, x.noteId);
+        });
+        mergedNotesCount += newFormattedLines.length;
+        mutatedTabs.add(latestRow.sheetName);
+      });
+
+      if (mergedNotesCount > 0) {
+        const savedOk = await saveWorkbookToDisk({ silentLockAlert: true });
+        if (savedOk) {
+          // Refresh dock/details if they currently show one of the updated rows without disrupting new-request typing
+          if (typeof dockEditingTarget !== 'undefined' && dockEditingTarget && typeof loadRowIntoBottomDock === 'function') {
+            loadRowIntoBottomDock(dockEditingTarget.sheetName, dockEditingTarget.rowNumber, false, { expandIfCollapsed: false, recordAccess: false });
+          }
+          if (typeof ticketDetailsModal !== 'undefined' && ticketDetailsModal && ticketDetailsModal.classList.contains('open') && typeof activeTicketDetailsTarget !== 'undefined' && activeTicketDetailsTarget) {
+            const refreshed = allRows.find(r => r.sheetName === activeTicketDetailsTarget.sheetName && r.rowNumber === activeTicketDetailsTarget.rowNumber) ||
+              allRows.find(r => r.key === activeTicketDetailsTarget.key);
+            if (refreshed && typeof renderTicketDetailsModal === 'function') {
+              renderTicketDetailsModal(refreshed);
+            }
+          }
+          showToast(`💬 Synced ${mergedNotesCount} coordinator note${mergedNotesCount === 1 ? '' : 's'} from LedgerUI.`, 'info');
+        }
+      }
+    }
+
+    if ((overlayCacheChanged || updatedFlags > 0 || mergedNotesCount > 0) && typeof renderList === 'function' && typeof workbook !== 'undefined' && workbook) {
+      renderList();
+      if (typeof syncDockFlagButtonUI === 'function') syncDockFlagButtonUI();
+    }
+    return { updatedFlags, mergedNotesCount };
+  } finally {
+    overlayNoteSyncInFlight = false;
+  }
 }
 
 function renderSharedQueueFolderAndMismatchBanners() {
@@ -938,7 +1345,7 @@ function updateSharedQueueCountBadge(openCount) {
 }
 
 async function refreshSharedQueueBadgeCount() {
-  lastSharedQueueBackgroundRefreshMs = Date.now();
+  sharedQueueLastBackgroundRefreshMs = Date.now();
   await scanSharedQueueState();
 }
 
@@ -1456,6 +1863,15 @@ async function claimSharedQueueItemToActiveTab(trackingUuid, { takeover = false 
     .filter(r => r.key && r.key.toLowerCase() === trackingUuid && r.notes && r.notes.trim())
     .map(r => r.notes.trim());
   const incomingNote = String(p.notes || '').trim();
+  const overlayNotesLines = [];
+  if (item.overlay && Array.isArray(item.overlay.ledgerNotes) && item.overlay.ledgerNotes.length > 0) {
+    item.overlay.ledgerNotes.forEach(n => {
+      const formatted = formatOverlayNoteAsTrackerLine(n);
+      if (formatted) overlayNotesLines.push(formatted);
+    });
+  } else if (item.overlay && item.overlay.ledgerNote && String(item.overlay.ledgerNote).trim()) {
+    overlayNotesLines.push(String(item.overlay.ledgerNote).trim());
+  }
   const claimTsPrefix = typeof formatCurrentTimestampPrefix === 'function'
     ? formatCurrentTimestampPrefix()
     : `[${getTodayFormatted()} ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}]`;
@@ -1464,8 +1880,8 @@ async function claimSharedQueueItemToActiveTab(trackingUuid, { takeover = false 
     : 'from Shared Queue';
   const claimAuditLine = `${claimTsPrefix} Claimed ${claimSourceLabel} by ${claimActorName}`;
   const mergedQueueNotes = typeof mergeNotesChronologically === 'function'
-    ? mergeNotesChronologically([...priorNotesList, incomingNote, claimAuditLine].filter(Boolean))
-    : [priorNotesList[priorNotesList.length - 1], incomingNote, claimAuditLine].filter(Boolean).join('\n');
+    ? mergeNotesChronologically([...priorNotesList, incomingNote, ...overlayNotesLines, claimAuditLine].filter(Boolean), targetSheetName)
+    : [priorNotesList[priorNotesList.length - 1], incomingNote, ...overlayNotesLines, claimAuditLine].filter(Boolean).join('\n');
 
   const existingRowMatch = allRows.find(
     r => r.sheetName === targetSheetName && r.key && r.key.toLowerCase() === trackingUuid
@@ -1837,7 +2253,12 @@ function wireSharedQueueModalEvents() {
         yardVal = String(resolveYardValueFromTypedInput(yardVal) || yardVal).toUpperCase();
       }
 
-      const payload = {
+  const sqNoteRaw = String(document.getElementById('sqNotes')?.value || '').trim();
+  const sqNoteNormalized = (sqNoteRaw && typeof normalizeNotesBlockUniform === 'function')
+    ? normalizeNotesBlockUniform(sqNoteRaw, getTodayFormatted(), { stampUntimestampedWithNow: true })
+    : sqNoteRaw;
+
+  const payload = {
         schemaVersion: 'trackerui.queue.item.v1',
         ledgerId: getEffectiveActiveLedgerId(),
         trackingUuid,
@@ -1861,7 +2282,7 @@ function wireSharedQueueModalEvents() {
           requestedAction: String(document.getElementById('sqAction')?.value || '').trim(),
           yardNumber: yardVal,
           lotNumbers: String(document.getElementById('sqLots')?.value || '').trim(),
-          notes: String(document.getElementById('sqNotes')?.value || '').trim(),
+          notes: sqNoteNormalized,
           status: 'New',
           customValues: {}
         }

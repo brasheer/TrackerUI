@@ -664,6 +664,10 @@ const WORKBOOK_LAST_VERSION_STORAGE_KEY = 'trackerui_wb_last_version_v1';
 const HIDE_COMPLETED_STORAGE_KEY = 'trackerui_hide_completed_v1';
 const HIDE_UUID_KEY_STORAGE_KEY = 'trackerui_hide_uuid_key_v1';
 const INVERSE_LIST_STORAGE_KEY = 'trackerui_inverse_list_v1';
+const KEEP_NEW_REQUEST_ON_ENTER_STORAGE_KEY = 'trackerui_keep_new_request_on_enter_v1';
+const ROW_FLAGS_STORAGE_KEY = 'trackerui_row_flags_v1';
+const LEDGER_OVERLAYS_CACHE_STORAGE_KEY = 'trackerui_ledger_overlays_cache_v1';
+const SYNCED_OVERLAY_NOTES_STORAGE_KEY = 'trackerui_synced_overlay_notes_v1';
 const THEME_STORAGE_KEY = 'trackerui_theme_mode'; // 'auto' | 'light' | 'dark'
 const SURFACE_THEME_STORAGE_KEY = 'trackerui_surface_theme_v1'; // 'slate' | 'midnight' | 'graphite' | 'nord' | 'espresso' | 'forest'
 const ACCENT_PALETTE_STORAGE_KEY = 'trackerui_accent_palette_v1'; // preset key or 'custom'
@@ -881,6 +885,11 @@ function findKnownTeammateUuidByName(ownerName, excludeUuid = '') {
   return '';
 }
 
+function isValidConfiguredOwnerName(name) {
+  const s = String(name || '').replace(/\s+/g, ' ').trim();
+  return Boolean(s && !/^(?:unnamed(?:\s+agent)?|default(?:\s+agent)?|agent(?:\s+name)?|your\s+name|enter\s+name|unknown|none|n\/a|null|undefined|template|tracker|tbd)$/i.test(s));
+}
+
 function resolveActiveWorkbookOwnerIdentity(
   wb = (typeof workbook !== 'undefined' ? workbook : null),
   fileName = (typeof workingFileHandle !== 'undefined' && workingFileHandle ? workingFileHandle.name : ''),
@@ -893,57 +902,70 @@ function resolveActiveWorkbookOwnerIdentity(
   const cfg = (typeof activeWorkbookTrackerConfig !== 'undefined' && activeWorkbookTrackerConfig && typeof activeWorkbookTrackerConfig === 'object')
     ? activeWorkbookTrackerConfig
     : {};
-  const cfgName = cfg.agentName ? String(cfg.agentName).replace(/\s+/g, ' ').trim() : '';
+  const rawCfgName = cfg.agentName ? String(cfg.agentName).replace(/\s+/g, ' ').trim() : '';
+  const cfgName = isValidConfiguredOwnerName(rawCfgName) ? rawCfgName : '';
   const cfgUuidRaw = cfg.agentUuid ? String(cfg.agentUuid).trim().toLowerCase() : '';
   const cfgRoleRaw = cfg.agentRole ? String(cfg.agentRole).trim().toLowerCase() : 'agent';
   const cfgRole = VALID_AGENT_ROLES.includes(cfgRoleRaw) ? cfgRoleRaw : 'agent';
 
-  const fileOwner = inferExplicitAgentFromWorkbookFileName(fileName);
   const folderOwner = inferExplicitAgentFromFolderName(dirName);
-  const explicitOwner = fileOwner || folderOwner;
-  const ownerSource = fileOwner ? 'filename' : (folderOwner ? 'folder' : '');
+  const fileOwner = inferExplicitAgentFromWorkbookFileName(fileName);
 
-  if (explicitOwner && normalizeAgentNameKey(explicitOwner) !== normalizeAgentNameKey(myName)) {
-    const explicitKey = normalizeAgentNameKey(explicitOwner);
-    const cfgMatchesExplicit = cfgName && normalizeAgentNameKey(cfgName) === explicitKey;
-    const validForeignCfgUuid = UUID_REGEX.test(cfgUuidRaw) && cfgUuidRaw !== myUuid && (!cfgName || cfgMatchesExplicit)
+  // Contract v1.2+ Identity Resolution Order:
+  // 1. TrackerConfig (agentName / agentUuid) inside the workbook
+  if (cfgName || UUID_REGEX.test(cfgUuidRaw)) {
+    const resolvedName = cfgName || folderOwner || fileOwner || myName || '';
+    const nameDiffersFromSelf = Boolean(resolvedName && myName && normalizeAgentNameKey(resolvedName) !== normalizeAgentNameKey(myName));
+    const uuidDiffersFromSelf = Boolean(UUID_REGEX.test(cfgUuidRaw) && myUuid && cfgUuidRaw !== myUuid && !cfgName && !myName);
+    const isForeign = nameDiffersFromSelf || uuidDiffersFromSelf;
+    const resolvedUuid = UUID_REGEX.test(cfgUuidRaw)
       ? cfgUuidRaw
-      : '';
-    const resolvedUuid = validForeignCfgUuid || findKnownTeammateUuidByName(explicitOwner, myUuid) || deterministicAgentUuidFromName(explicitOwner);
-    return {
-      agentName: explicitOwner,
-      agentUuid: resolvedUuid,
-      role: cfgMatchesExplicit ? cfgRole : 'agent',
-      isForeignWorkbook: true,
-      source: ownerSource
-    };
-  }
+      : (findKnownTeammateUuidByName(resolvedName, isForeign ? myUuid : '') || (resolvedName ? deterministicAgentUuidFromName(resolvedName) : myUuid));
 
-  if (!explicitOwner && cfgName && myName && normalizeAgentNameKey(cfgName) !== normalizeAgentNameKey(myName)) {
-    const validForeignCfgUuid = UUID_REGEX.test(cfgUuidRaw) && cfgUuidRaw !== myUuid
-      ? cfgUuidRaw
-      : '';
+    if (!isForeign && !myName && cfgName) {
+      return {
+        agentName: cfgName,
+        agentUuid: resolvedUuid,
+        role: cfgRole,
+        isForeignWorkbook: false,
+        source: 'trackerConfig'
+      };
+    }
+    if (isForeign) {
+      return {
+        agentName: resolvedName || `Agent ${resolvedUuid.slice(0, 8)}`,
+        agentUuid: resolvedUuid,
+        role: cfgRole,
+        isForeignWorkbook: true,
+        source: 'trackerConfig'
+      };
+    }
     return {
-      agentName: cfgName,
-      agentUuid: validForeignCfgUuid || findKnownTeammateUuidByName(cfgName, myUuid) || deterministicAgentUuidFromName(cfgName),
-      role: cfgRole,
-      isForeignWorkbook: true,
-      source: 'trackerConfig'
-    };
-  }
-
-  if (!explicitOwner && !myName && cfgName) {
-    return {
-      agentName: cfgName,
-      agentUuid: UUID_REGEX.test(cfgUuidRaw) ? cfgUuidRaw : deterministicAgentUuidFromName(cfgName),
-      role: cfgRole,
+      agentName: myName || resolvedName,
+      agentUuid: myUuid || resolvedUuid,
+      role: myRole,
       isForeignWorkbook: false,
       source: 'trackerConfig'
     };
   }
 
+  // 2. Parent agent directory name (Agents/<AgentName>/)
+  // 3. Workbook filename prefix (last resort only)
+  const fallbackOwner = folderOwner || fileOwner;
+  const fallbackSource = folderOwner ? 'folder' : (fileOwner ? 'filename' : '');
+  if (fallbackOwner && normalizeAgentNameKey(fallbackOwner) !== normalizeAgentNameKey(myName)) {
+    const resolvedUuid = findKnownTeammateUuidByName(fallbackOwner, myUuid) || deterministicAgentUuidFromName(fallbackOwner);
+    return {
+      agentName: fallbackOwner,
+      agentUuid: resolvedUuid,
+      role: 'agent',
+      isForeignWorkbook: true,
+      source: fallbackSource
+    };
+  }
+
   return {
-    agentName: myName || explicitOwner || '',
+    agentName: myName || fallbackOwner || '',
     agentUuid: myUuid || (myName ? deterministicAgentUuidFromName(myName) : generateTrackingGuid()),
     role: myRole,
     isForeignWorkbook: false,
@@ -954,6 +976,126 @@ function resolveActiveWorkbookOwnerIdentity(
 let hideCompletedRequests = localStorage.getItem(HIDE_COMPLETED_STORAGE_KEY) === 'true';
 let hideUuidKey = localStorage.getItem(HIDE_UUID_KEY_STORAGE_KEY) === 'true';
 let inverseListOrder = localStorage.getItem(INVERSE_LIST_STORAGE_KEY) === 'true';
+let keepNewRequestOnEnter = localStorage.getItem(KEEP_NEW_REQUEST_ON_ENTER_STORAGE_KEY) === 'true';
+let flaggedOnlyFilter = false;
+let rowFlagsStore = loadSavedJsonMapFromStorage(ROW_FLAGS_STORAGE_KEY);
+let ledgerOverlaysStore = loadSavedJsonMapFromStorage(LEDGER_OVERLAYS_CACHE_STORAGE_KEY);
+let syncedOverlayNoteIdsStore = loadSavedJsonMapFromStorage(SYNCED_OVERLAY_NOTES_STORAGE_KEY);
+
+function saveRowFlagsStore() {
+  try {
+    localStorage.setItem(ROW_FLAGS_STORAGE_KEY, JSON.stringify(rowFlagsStore || {}));
+  } catch (_) { /* ignore */ }
+}
+
+function getRowFlagState(trackingKey) {
+  const norm = String(trackingKey || '').trim().toLowerCase();
+  if (!norm || !rowFlagsStore || typeof rowFlagsStore !== 'object') {
+    return { flagged: false, flagUpdatedAt: '', flaggedBy: '' };
+  }
+  const entry = rowFlagsStore[norm];
+  if (!entry || typeof entry !== 'object') {
+    return { flagged: false, flagUpdatedAt: '', flaggedBy: '' };
+  }
+  return {
+    flagged: Boolean(entry.flagged),
+    flagUpdatedAt: String(entry.flagUpdatedAt || ''),
+    flaggedBy: String(entry.flaggedBy || '')
+  };
+}
+
+function isRowFlagged(trackingKey) {
+  const norm = String(trackingKey || '').trim().toLowerCase();
+  if (!norm) return false;
+  const local = getRowFlagState(norm);
+  const ov = ledgerOverlaysStore && ledgerOverlaysStore[norm];
+  if (ov && ov.flagUpdatedAt) {
+    const ovMs = Date.parse(ov.flagUpdatedAt) || 0;
+    const locMs = Date.parse(local.flagUpdatedAt || '') || 0;
+    if (ovMs > locMs) return Boolean(ov.flagged);
+  }
+  if (local.flagUpdatedAt || local.flagged) return Boolean(local.flagged);
+  return Boolean(ov && ov.flagged);
+}
+
+function setRowFlagState(trackingKey, flagged, { updatedAt = '', flaggedBy = '', persist = true } = {}) {
+  const norm = String(trackingKey || '').trim().toLowerCase();
+  if (!norm) return null;
+  if (!rowFlagsStore || typeof rowFlagsStore !== 'object') rowFlagsStore = {};
+  const ts = updatedAt || new Date().toISOString();
+  const next = {
+    flagged: Boolean(flagged),
+    flagUpdatedAt: ts,
+    flaggedBy: String(flaggedBy || (agentIdentity && agentIdentity.agentName) || 'Agent').trim()
+  };
+  rowFlagsStore[norm] = next;
+  if (persist) {
+    saveRowFlagsStore();
+    if (typeof scheduleAgentPrivateStateSnapshot === 'function') {
+      scheduleAgentPrivateStateSnapshot();
+    }
+  }
+  return next;
+}
+
+function saveLedgerOverlaysStore() {
+  try {
+    localStorage.setItem(LEDGER_OVERLAYS_CACHE_STORAGE_KEY, JSON.stringify(ledgerOverlaysStore || {}));
+  } catch (_) { /* ignore */ }
+}
+
+function getLedgerOverlayForUuid(trackingKey) {
+  const norm = String(trackingKey || '').trim().toLowerCase();
+  if (!norm || !ledgerOverlaysStore || typeof ledgerOverlaysStore !== 'object') return null;
+  const ov = ledgerOverlaysStore[norm];
+  return (ov && typeof ov === 'object') ? ov : null;
+}
+
+function saveSyncedOverlayNoteIdsStore() {
+  try {
+    localStorage.setItem(SYNCED_OVERLAY_NOTES_STORAGE_KEY, JSON.stringify(syncedOverlayNoteIdsStore || {}));
+  } catch (_) { /* ignore */ }
+}
+
+function isOverlayNoteSynced(trackingKey, noteId) {
+  const normTid = String(trackingKey || '').trim().toLowerCase();
+  const normNoteId = String(noteId || '').trim();
+  if (!normTid || !normNoteId || !syncedOverlayNoteIdsStore) return false;
+  const arr = syncedOverlayNoteIdsStore[normTid];
+  return Array.isArray(arr) && arr.includes(normNoteId);
+}
+
+function markOverlayNoteSynced(trackingKey, noteId) {
+  const normTid = String(trackingKey || '').trim().toLowerCase();
+  const normNoteId = String(noteId || '').trim();
+  if (!normTid || !normNoteId) return;
+  if (!syncedOverlayNoteIdsStore || typeof syncedOverlayNoteIdsStore !== 'object') {
+    syncedOverlayNoteIdsStore = {};
+  }
+  const arr = Array.isArray(syncedOverlayNoteIdsStore[normTid]) ? syncedOverlayNoteIdsStore[normTid] : [];
+  if (!arr.includes(normNoteId)) {
+    arr.push(normNoteId);
+    if (arr.length > 200) arr.splice(0, arr.length - 200);
+    syncedOverlayNoteIdsStore[normTid] = arr;
+    saveSyncedOverlayNoteIdsStore();
+  }
+}
+
+function setKeepNewRequestOnEnterPreference(enabled, { persist = true } = {}) {
+  keepNewRequestOnEnter = Boolean(enabled);
+  if (persist) {
+    try {
+      localStorage.setItem(KEEP_NEW_REQUEST_ON_ENTER_STORAGE_KEY, String(keepNewRequestOnEnter));
+    } catch (_) { /* ignore */ }
+  }
+  if (typeof chkKeepNewRequestOnEnter !== 'undefined' && chkKeepNewRequestOnEnter) {
+    chkKeepNewRequestOnEnter.checked = keepNewRequestOnEnter;
+  }
+  if (persist && typeof scheduleAgentPrivateStateSnapshot === 'function') {
+    scheduleAgentPrivateStateSnapshot();
+  }
+  return keepNewRequestOnEnter;
+}
 
 function setInverseListOrderPreference(enabled, { persist = true } = {}) {
   inverseListOrder = Boolean(enabled);
@@ -1546,6 +1688,9 @@ const btnToggleHideUuid = document.getElementById('btnToggleHideUuid');
 const hideUuidLabel = document.getElementById('hideUuidLabel');
 const btnToggleInverseList = document.getElementById('btnToggleInverseList');
 const inverseListLabel = document.getElementById('inverseListLabel');
+const btnToggleFlaggedOnly = document.getElementById('btnToggleFlaggedOnly');
+const flaggedOnlyLabel = document.getElementById('flaggedOnlyLabel');
+const chkKeepNewRequestOnEnter = document.getElementById('chkKeepNewRequestOnEnter');
 const searchInput = document.getElementById('searchInput');
 const searchScopeHint = document.getElementById('searchScopeHint');
 const btnClearSortFilter = document.getElementById('btnClearSortFilter');
@@ -1607,6 +1752,7 @@ const fNotes = document.getElementById('fNotes');
 const btnModalInsertTimestamp = document.getElementById('btnModalInsertTimestamp');
 const btnModalGrabTicket = document.getElementById('btnModalGrabTicket');
 const btnModalPullPrior = document.getElementById('btnModalPullPrior');
+const chkModalFlagged = document.getElementById('chkModalFlagged');
 const modalStandardFieldsGrid = document.getElementById('modalStandardFieldsGrid');
 const modalDynamicFieldsGrid = document.getElementById('modalDynamicFieldsGrid');
 const brokerListEl = document.getElementById('brokerList');
@@ -1624,6 +1770,7 @@ const btnDockResumeDraft = document.getElementById('btnDockResumeDraft');
 const btnDockPullPrior = document.getElementById('btnDockPullPrior');
 const btnDockSyncForward = document.getElementById('btnDockSyncForward');
 const btnDockTicketDetails = document.getElementById('btnDockTicketDetails');
+const btnDockToggleFlag = document.getElementById('btnDockToggleFlag');
 const btnDockSendToQueue = document.getElementById('btnDockSendToQueue');
 const btnDockOpenModal = document.getElementById('btnDockOpenModal');
 const btnDockToggleLayout = document.getElementById('btnDockToggleLayout');
@@ -1660,6 +1807,7 @@ const ticketQuickNoteForm = document.getElementById('ticketQuickNoteForm');
 const ticketQuickNoteTargetBadge = document.getElementById('ticketQuickNoteTargetBadge');
 const ticketQuickNoteInput = document.getElementById('ticketQuickNoteInput');
 const btnTicketSyncForward = document.getElementById('btnTicketSyncForward');
+const btnTicketToggleFlag = document.getElementById('btnTicketToggleFlag');
 const btnTicketSendToQueue = document.getElementById('btnTicketSendToQueue');
 const btnTicketEditInDock = document.getElementById('btnTicketEditInDock');
 const btnCloseTicketDetails = document.getElementById('btnCloseTicketDetails');
@@ -2426,6 +2574,207 @@ function getTodayFormatted() {
   return `${mm}-${dd}-${yyyy}`;
 }
 
+function formatUniformTimestamp(dateInput = new Date(), overrideDateTab = '') {
+  const dt = dateInput instanceof Date ? dateInput : new Date(dateInput || Date.now());
+  const validDt = isNaN(dt.getTime()) ? new Date() : dt;
+  let mm = String(validDt.getMonth() + 1).padStart(2, '0');
+  let dd = String(validDt.getDate()).padStart(2, '0');
+  let yyyy = String(validDt.getFullYear());
+
+  if (overrideDateTab) {
+    const tabM = String(overrideDateTab).trim().match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+    if (tabM) {
+      mm = String(parseInt(tabM[1], 10)).padStart(2, '0');
+      dd = String(parseInt(tabM[2], 10)).padStart(2, '0');
+      let yNum = parseInt(tabM[3], 10);
+      if (tabM[3].length === 2) yNum += yNum >= 70 ? 1900 : 2000;
+      yyyy = String(yNum);
+    }
+  }
+
+  const h24 = validDt.getHours();
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 || 12;
+  const hh = String(h12).padStart(2, '0');
+  const min = String(validDt.getMinutes()).padStart(2, '0');
+  return `${mm}-${dd}-${yyyy} ${hh}:${min} ${ampm}`;
+}
+
+function formatCurrentTimestampPrefix(dateInput = new Date(), overrideDateTab = '') {
+  return `[${formatUniformTimestamp(dateInput, overrideDateTab)}]`;
+}
+
+function normalizeUniformClockTime(rawRest) {
+  const s = String(rawRest || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  const m12 = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)$/i);
+  if (m12) {
+    const h = Math.max(1, Math.min(12, parseInt(m12[1], 10)));
+    const min = String(Math.max(0, Math.min(59, parseInt(m12[2], 10)))).padStart(2, '0');
+    const ap = m12[3].toUpperCase();
+    return `${String(h).padStart(2, '0')}:${min} ${ap}`;
+  }
+  const m24 = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (m24) {
+    const h24 = Math.max(0, Math.min(23, parseInt(m24[1], 10)));
+    const min = String(Math.max(0, Math.min(59, parseInt(m24[2], 10)))).padStart(2, '0');
+    const ap = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    return `${String(h12).padStart(2, '0')}:${min} ${ap}`;
+  }
+  return '';
+}
+
+function parseUniformNoteLine(rawLine) {
+  let working = String(rawLine || '').trim();
+  if (!working || working === '—') return null;
+
+  let bestStamp = null;
+  let guard = 0;
+  while (guard < 4) {
+    guard++;
+    // Match [MM-DD-YYYY ...], [MM/DD/YYYY ...], or [YYYY-MM-DD...]
+    const bracketM = working.match(/^\[([^\]]+)\]\s*(.*)$/);
+    if (!bracketM) break;
+    const inside = bracketM[1].trim();
+    const remainder = bracketM[2].trim();
+
+    let normDate = '';
+    let normTime = '';
+
+    const usM = inside.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})(?:\s+(.*))?$/);
+    if (usM) {
+      let y = parseInt(usM[3], 10);
+      if (usM[3].length === 2) y += y >= 70 ? 1900 : 2000;
+      const mo = parseInt(usM[1], 10);
+      const da = parseInt(usM[2], 10);
+      if (mo >= 1 && mo <= 12 && da >= 1 && da <= 31) {
+        normDate = `${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}-${y}`;
+        normTime = normalizeUniformClockTime(usM[4] || '');
+      }
+    } else {
+      const isoM = inside.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(.*))?$/);
+      if (isoM) {
+        const parsedMs = Date.parse(inside);
+        if (Number.isFinite(parsedMs) && /T|\d:\d/.test(inside)) {
+          const formatted = formatUniformTimestamp(new Date(parsedMs));
+          const [dPart, ...tParts] = formatted.split(' ');
+          normDate = dPart;
+          normTime = tParts.join(' ');
+        } else {
+          normDate = `${String(parseInt(isoM[2], 10)).padStart(2, '0')}-${String(parseInt(isoM[3], 10)).padStart(2, '0')}-${isoM[1]}`;
+          normTime = normalizeUniformClockTime((isoM[4] || '').replace(/Z$/i, ''));
+        }
+      }
+    }
+
+    if (!normDate) break;
+    if (!bestStamp || normTime || !bestStamp.normTime) {
+      bestStamp = { normDate, normTime };
+    }
+    working = remainder;
+  }
+
+  const coreText = working.trim();
+  if (!coreText) return null;
+  const normCore = coreText.toLowerCase().replace(/\s+/g, ' ').trim();
+  const canonicalStamp = bestStamp
+    ? (bestStamp.normTime ? `${bestStamp.normDate} ${bestStamp.normTime}` : bestStamp.normDate)
+    : '';
+  const sortDateParts = bestStamp ? bestStamp.normDate.split('-').map(Number) : null;
+  const sortMs = sortDateParts
+    ? Date.UTC(sortDateParts[2], sortDateParts[0] - 1, sortDateParts[1])
+    : 0;
+
+  return {
+    hasExplicitStamp: Boolean(bestStamp),
+    normDate: bestStamp ? bestStamp.normDate : null,
+    normTime: bestStamp ? bestStamp.normTime : '',
+    hasTime: Boolean(bestStamp && bestStamp.normTime),
+    canonicalStamp,
+    sortMs,
+    coreText,
+    normCore
+  };
+}
+
+function normalizeNotesBlockUniform(rawNotes, fallbackDateStr = '', { stampUntimestampedWithNow = false } = {}) {
+  const raw = String(rawNotes || '').trim();
+  if (!raw || raw === '—') return '';
+  const lines = raw.split(/\r?\n/);
+  const out = [];
+  const normFallback = (() => {
+    const m = String(fallbackDateStr || '').trim().match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+    if (!m) return '';
+    let y = parseInt(m[3], 10);
+    if (m[3].length === 2) y += y >= 70 ? 1900 : 2000;
+    return `${String(parseInt(m[1], 10)).padStart(2, '0')}-${String(parseInt(m[2], 10)).padStart(2, '0')}-${y}`;
+  })();
+
+  for (const line of lines) {
+    const parsed = parseUniformNoteLine(line);
+    if (!parsed) continue;
+    if (parsed.hasExplicitStamp) {
+      out.push(`[${parsed.canonicalStamp}] ${parsed.coreText}`);
+    } else if (stampUntimestampedWithNow) {
+      out.push(`${formatCurrentTimestampPrefix(new Date(), normFallback)} ${parsed.coreText}`);
+    } else if (normFallback) {
+      out.push(`[${normFallback}] ${parsed.coreText}`);
+    } else {
+      out.push(parsed.coreText);
+    }
+  }
+  return out.join('\n');
+}
+
+function mergeNotesChronologically(noteBlocks, fallbackDateStr = '') {
+  const blocks = Array.isArray(noteBlocks) ? noteBlocks : [noteBlocks];
+  const collected = [];
+
+  for (const block of blocks) {
+    const raw = String(block || '').trim();
+    if (!raw || raw === '—') continue;
+    for (const line of raw.split(/\r?\n/)) {
+      const parsed = parseUniformNoteLine(line);
+      if (!parsed) continue;
+      const effectiveDate = parsed.normDate || fallbackDateStr || '';
+      const formatted = parsed.hasExplicitStamp
+        ? `[${parsed.canonicalStamp}] ${parsed.coreText}`
+        : (effectiveDate ? `${formatCurrentTimestampPrefix(new Date(), effectiveDate)} ${parsed.coreText}` : parsed.coreText);
+
+      const stripAuthorForMatch = (nc) => nc.replace(/^\([^)]{1,60}\)\s+/, '').trim();
+      const candBase = stripAuthorForMatch(parsed.normCore);
+
+      const existingIdx = collected.findIndex((item) => {
+        if (item.normCore === parsed.normCore) {
+          return !parsed.hasExplicitStamp || !item.normDate || item.normDate === effectiveDate;
+        }
+        if (candBase && stripAuthorForMatch(item.normCore) === candBase && item.normDate === effectiveDate) {
+          return true;
+        }
+        return false;
+      });
+
+      if (existingIdx !== -1) {
+        if (parsed.hasTime && !collected[existingIdx].hasTime) {
+          collected[existingIdx].hasTime = true;
+          collected[existingIdx].formatted = formatted;
+        }
+        continue;
+      }
+
+      collected.push({
+        normDate: effectiveDate,
+        hasTime: parsed.hasTime || (!parsed.hasExplicitStamp && Boolean(effectiveDate)),
+        normCore: parsed.normCore,
+        formatted
+      });
+    }
+  }
+
+  return collected.map(c => c.formatted).join('\n');
+}
+
 function setStatus(text, stateClass) {
   statusPill.textContent = text;
   statusPill.className = 'status-pill ' + (stateClass || '');
@@ -2568,7 +2917,7 @@ if (typeof document !== 'undefined') {
 }
 
 // --- 9. APP VERSION, MULTI-TAB INSTANCE LOCKING, CHROME CHECK & PWA SERVICE WORKER ---
-const APP_VERSION = 'v1.24.6';
+const APP_VERSION = 'v1.25.0';
 
 function syncAppVersionDOM() {
   if (typeof document === 'undefined') return;

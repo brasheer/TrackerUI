@@ -145,6 +145,18 @@ function areRowsSameUniqueRequest(rowA, rowB) {
 }
 
 function parseTimestampTaggedNoteLine(rawLine) {
+  if (typeof parseUniformNoteLine === 'function') {
+    const u = parseUniformNoteLine(rawLine);
+    if (!u) return null;
+    return {
+      hasExplicitStamp: u.hasExplicitStamp,
+      rawStamp: u.canonicalStamp || null,
+      normDate: u.normDate,
+      hasTime: u.hasTime,
+      coreText: u.coreText,
+      normCore: u.normCore
+    };
+  }
   const trimmed = String(rawLine || '').trim();
   if (!trimmed || trimmed === '—') return null;
 
@@ -196,6 +208,7 @@ function mergeChronologicalActionNotes(entries) {
   });
 
   const collected = []; // [{ normDate, hasTime, normCore, formatted }]
+  const stripAuthorForMatch = (nc) => String(nc || '').replace(/^\([^)]{1,60}\)\s+/, '').trim();
 
   sortedEntries.forEach(entry => {
     const rawNotes = String(entry.notes || '').trim();
@@ -213,10 +226,16 @@ function mergeChronologicalActionNotes(entries) {
         ? `[${parsed.rawStamp}] ${parsed.coreText}`
         : (effectiveDate ? `[${effectiveDate}] ${parsed.coreText}` : parsed.coreText);
 
+      const candBase = stripAuthorForMatch(parsed.normCore);
       const existingIdx = collected.findIndex(item => {
-        if (item.normCore !== parsed.normCore) return false;
-        if (!parsed.hasExplicitStamp) return true;
-        if (item.normDate === effectiveDate) return true;
+        if (item.normCore === parsed.normCore) {
+          if (!parsed.hasExplicitStamp) return true;
+          if (item.normDate === effectiveDate) return true;
+          return false;
+        }
+        if (candBase && stripAuthorForMatch(item.normCore) === candBase && item.normDate === effectiveDate) {
+          return true;
+        }
         return false;
       });
 

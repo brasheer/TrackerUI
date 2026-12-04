@@ -641,6 +641,10 @@ function resetActiveTrackerUIDisconnectedState() {
     btnToggleInverseList.disabled = true;
     if (typeof syncInverseListButtonUI === 'function') syncInverseListButtonUI();
   }
+  if (typeof btnToggleFlaggedOnly !== 'undefined' && btnToggleFlaggedOnly) {
+    btnToggleFlaggedOnly.disabled = true;
+    if (typeof syncFlaggedOnlyButtonUI === 'function') syncFlaggedOnlyButtonUI(0);
+  }
   if (typeof syncQueue4ActionStates === 'function') syncQueue4ActionStates();
   selectedForDelete.clear();
   if (batchActionDock) batchActionDock.style.display = 'none';
@@ -1229,6 +1233,9 @@ function applyProfileSnapshotToGlobals(snap) {
     }
     if (typeof btnToggleInverseList !== 'undefined' && btnToggleInverseList) {
       btnToggleInverseList.disabled = dateSheets.length === 0;
+    }
+    if (typeof btnToggleFlaggedOnly !== 'undefined' && btnToggleFlaggedOnly) {
+      btnToggleFlaggedOnly.disabled = dateSheets.length === 0;
     }
     btnNewEntry.style.display = 'inline-flex';
     btnRollover.style.display = 'inline-flex';

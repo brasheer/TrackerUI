@@ -1099,6 +1099,9 @@ async function loadWorkbookFromDisk(preserveSelectedSheet = null, options = {}) 
   if (typeof btnToggleInverseList !== 'undefined' && btnToggleInverseList) {
     btnToggleInverseList.disabled = dateSheets.length === 0;
   }
+  if (typeof btnToggleFlaggedOnly !== 'undefined' && btnToggleFlaggedOnly) {
+    btnToggleFlaggedOnly.disabled = dateSheets.length === 0;
+  }
   searchInput.disabled = dateSheets.length === 0;
   if (searchInput) {
     if (!activeSchemaConfig.isStandardSchema && activeSchemaConfig.columns.length > 0) {
@@ -1128,7 +1131,9 @@ async function loadWorkbookFromDisk(preserveSelectedSheet = null, options = {}) 
   btnDeleteMode.disabled = allRows.length === 0;
   if (bottomEditorDock) {
     bottomEditorDock.style.display = 'block';
-    syncBottomDockStateAfterLoad();
+    if (!options.preserveDockFormState) {
+      syncBottomDockStateAfterLoad();
+    }
   }
   restoreOpenScratchTabsForWorkbook();
   updateFilePathsBarUI();
@@ -1180,6 +1185,9 @@ async function loadWorkbookFromDisk(preserveSelectedSheet = null, options = {}) 
   if (typeof syncQueue4ActionStates === 'function') syncQueue4ActionStates();
   if (typeof ensureDailyWorkbookBackup === 'function' && workingFileHandle) {
     ensureDailyWorkbookBackup({ fileName: workingFileHandle.name, sourceBuffer: arrayBuffer }).catch(() => {});
+  }
+  if (!options.skipOverlaySync && typeof syncLedgerOverlaysAndBidirectionalNotes === 'function') {
+    syncLedgerOverlaysAndBidirectionalNotes({ applyWorkbookNotes: true }).catch(() => {});
   }
 }
 

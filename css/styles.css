@@ -1264,6 +1264,46 @@ button:disabled {
   border-color: var(--accent);
 }
 
+.btn-inverse-list:hover:not(:disabled) {
+  border-color: var(--success-border);
+}
+
+.btn-inverse-list.active {
+  background: var(--success-soft);
+  border-color: var(--success);
+  color: var(--success-text);
+  font-weight: 700;
+}
+
+.btn-inverse-list.active .toggle-switch-track {
+  background: var(--success);
+}
+
+.btn-inverse-list.active:hover:not(:disabled) {
+  background: var(--success-soft-hover);
+  border-color: var(--success);
+}
+
+.btn-flagged-only:hover:not(:disabled) {
+  border-color: var(--danger-border);
+}
+
+.btn-flagged-only.active {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger-text);
+  font-weight: 700;
+}
+
+.btn-flagged-only.active .toggle-switch-track {
+  background: var(--danger);
+}
+
+.btn-flagged-only.active:hover:not(:disabled) {
+  background: var(--danger-soft-hover);
+  border-color: var(--danger);
+}
+
 /* ==========================================================================
    Day Tab Pill Strip & Contextual Banners
    ========================================================================== */
@@ -2567,6 +2607,109 @@ body.hide-tracker-uuid-keys tbody#listBody tr.tracker-main-row.completed-outline
   font-weight: 600;
   border-radius: 0.34rem;
   box-shadow: none;
+}
+
+.btn-row-flag {
+  padding: 0.22rem 0.38rem;
+  font-size: 0.72rem;
+  line-height: 1;
+  border-radius: 0.34rem;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  opacity: 0.62;
+  box-shadow: none;
+  transition: opacity 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.btn-row-flag:hover:not(:disabled) {
+  opacity: 1;
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.btn-row-flag.is-flagged {
+  opacity: 1;
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+
+.btn-dock-flag.is-flagged {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger-text);
+  font-weight: 700;
+}
+
+.flag-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.24rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.flag-toggle-chip:has(input:checked) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+
+.coord-override-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-top: 0.2rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.coord-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  background: var(--pill-neutral-bg);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.coord-overlay-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  font-size: 0.78rem;
+}
+
+.coord-overlay-banner-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
 }
 
 /* ==========================================================================

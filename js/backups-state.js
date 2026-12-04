@@ -53,12 +53,14 @@ function buildWorkspaceConfigPayload({ includeDirectoryDescriptors = true, inclu
       autoReconnectEnabled,
       hideCompletedRequests: Boolean(typeof hideCompletedRequests !== 'undefined' && hideCompletedRequests),
       hideUuidKey: Boolean(typeof hideUuidKey !== 'undefined' && hideUuidKey),
-      inverseListOrder: Boolean(typeof inverseListOrder !== 'undefined' && inverseListOrder)
+      inverseListOrder: Boolean(typeof inverseListOrder !== 'undefined' && inverseListOrder),
+      keepNewRequestOnEnter: Boolean(typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter)
     },
     trackerProfiles,
     schemaOverrides: schemaOverridesStore,
     formLayouts: formLayoutsStore,
     tableColWidths: typeof tableColWidthsStore === 'object' && tableColWidthsStore ? tableColWidthsStore : {},
+    rowFlags: typeof rowFlagsStore === 'object' && rowFlagsStore ? rowFlagsStore : {},
     actionCategoryOverrides: actionCategoryOverridesStore,
     referenceDefaults: {
       statuses: validationStatuses.length > 0 ? validationStatuses : DEFAULT_STATUSES,
@@ -163,6 +165,9 @@ async function applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck 
     if (typeof parsed.preferences.inverseListOrder === 'boolean' && typeof setInverseListOrderPreference === 'function') {
       setInverseListOrderPreference(parsed.preferences.inverseListOrder);
     }
+    if (typeof parsed.preferences.keepNewRequestOnEnter === 'boolean' && typeof setKeepNewRequestOnEnterPreference === 'function') {
+      setKeepNewRequestOnEnterPreference(parsed.preferences.keepNewRequestOnEnter);
+    }
   }
 
   if (parsed.ledgerManifest && typeof parsed.ledgerManifest === 'object') {
@@ -244,6 +249,24 @@ async function applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck 
       : { ...(tableColWidthsStore || {}), ...validImportedWidths };
     if (typeof saveTableColWidthsStore === 'function') saveTableColWidthsStore();
     if (typeof applySavedTrackerTableColumnWidths === 'function') applySavedTrackerTableColumnWidths();
+  }
+
+  if (parsed.rowFlags && typeof parsed.rowFlags === 'object' && !Array.isArray(parsed.rowFlags)) {
+    if (!rowFlagsStore || typeof rowFlagsStore !== 'object') rowFlagsStore = {};
+    Object.entries(parsed.rowFlags).forEach(([k, v]) => {
+      const tid = String(k || '').trim().toLowerCase();
+      if (!tid || !v || typeof v !== 'object') return;
+      const incMs = Date.parse(v.flagUpdatedAt || '') || 0;
+      const curMs = Date.parse((rowFlagsStore[tid] && rowFlagsStore[tid].flagUpdatedAt) || '') || 0;
+      if (!rowFlagsStore[tid] || incMs > curMs) {
+        rowFlagsStore[tid] = {
+          flagged: Boolean(v.flagged),
+          flagUpdatedAt: String(v.flagUpdatedAt || ''),
+          flaggedBy: String(v.flaggedBy || '')
+        };
+      }
+    });
+    if (typeof saveRowFlagsStore === 'function') saveRowFlagsStore();
   }
 
   if (parsed.actionCategoryOverrides && typeof parsed.actionCategoryOverrides === 'object' && !Array.isArray(parsed.actionCategoryOverrides)) {
@@ -434,16 +457,19 @@ function readTrackerConfigSheetFromWorkbook(wb, fileName) {
   });
   activeWorkbookTrackerConfig = cfg;
 
-  // Non-destructive hydration when local profile settings are blank / unconfigured
-  const explicitFileOrDirOwner =
-    (typeof inferExplicitAgentFromWorkbookFileName === 'function' ? inferExplicitAgentFromWorkbookFileName(fileName) : '') ||
-    (typeof inferExplicitAgentFromFolderName === 'function' && parentDirHandle ? inferExplicitAgentFromFolderName(parentDirHandle.name) : '');
+  // Non-destructive hydration when local profile settings are blank / unconfigured (TrackerConfig-first per Contract v1.2+)
+  const cleanCfgAgent = typeof isValidConfiguredOwnerName === 'function' && isValidConfiguredOwnerName(cfg.agentName)
+    ? String(cfg.agentName).replace(/\s+/g, ' ').trim()
+    : '';
+  const dirOwner = typeof inferExplicitAgentFromFolderName === 'function' && parentDirHandle
+    ? inferExplicitAgentFromFolderName(parentDirHandle.name)
+    : '';
   const canHydrateIdentityFromCfg =
-    !explicitFileOrDirOwner ||
-    (typeof normalizeAgentNameKey === 'function' && normalizeAgentNameKey(explicitFileOrDirOwner) === normalizeAgentNameKey(cfg.agentName));
+    Boolean(cleanCfgAgent) &&
+    (!dirOwner || (typeof normalizeAgentNameKey === 'function' && normalizeAgentNameKey(dirOwner) === normalizeAgentNameKey(cleanCfgAgent)));
 
-  if (!agentIdentity.agentName && cfg.agentName && canHydrateIdentityFromCfg) {
-    const updates = { agentName: cfg.agentName };
+  if (!agentIdentity.agentName && cleanCfgAgent && canHydrateIdentityFromCfg) {
+    const updates = { agentName: cleanCfgAgent };
     if (cfg.agentUuid && UUID_REGEX.test(cfg.agentUuid.trim())) {
       updates.agentUuid = cfg.agentUuid;
     }
@@ -489,6 +515,33 @@ function readTrackerConfigSheetFromWorkbook(wb, fileName) {
         if (!tableColWidthsStore || typeof tableColWidthsStore !== 'object') tableColWidthsStore = {};
         tableColWidthsStore[cfg.tableColWidthsKey] = parsedWidths;
         if (typeof saveTableColWidthsStore === 'function') saveTableColWidthsStore();
+      }
+    } catch (_) { /* ignore */ }
+  }
+
+  if (cfg.rowFlagsJson) {
+    try {
+      const parsedFlags = JSON.parse(cfg.rowFlagsJson);
+      if (parsedFlags && typeof parsedFlags === 'object' && !Array.isArray(parsedFlags)) {
+        if (!rowFlagsStore || typeof rowFlagsStore !== 'object') rowFlagsStore = {};
+        let flagsChanged = false;
+        Object.entries(parsedFlags).forEach(([rawTid, fObj]) => {
+          const tid = String(rawTid || '').trim().toLowerCase();
+          if (!tid || !fObj || typeof fObj !== 'object') return;
+          const incMs = Date.parse(fObj.flagUpdatedAt || '') || 0;
+          const curMs = Date.parse((rowFlagsStore[tid] && rowFlagsStore[tid].flagUpdatedAt) || '') || 0;
+          if (!rowFlagsStore[tid] || incMs > curMs) {
+            rowFlagsStore[tid] = {
+              flagged: Boolean(fObj.flagged),
+              flagUpdatedAt: String(fObj.flagUpdatedAt || ''),
+              flaggedBy: String(fObj.flaggedBy || '')
+            };
+            flagsChanged = true;
+          }
+        });
+        if (flagsChanged && typeof saveRowFlagsStore === 'function') {
+          saveRowFlagsStore();
+        }
       }
     } catch (_) { /* ignore */ }
   }
@@ -553,6 +606,13 @@ function syncTrackerConfigSheetBeforeSave(wb = workbook) {
   const layoutVal = (layoutKey && formLayoutsStore && formLayoutsStore[layoutKey]) ? formLayoutsStore[layoutKey] : null;
   const widthKey = typeof getActiveTrackerTableColWidthsKey === 'function' ? getActiveTrackerTableColWidthsKey() : '';
   const widthVal = (widthKey && tableColWidthsStore && tableColWidthsStore[widthKey]) ? tableColWidthsStore[widthKey] : null;
+  const wbFlagPayload = {};
+  if (typeof allRows !== 'undefined' && Array.isArray(allRows) && typeof rowFlagsStore === 'object' && rowFlagsStore) {
+    const wbKeys = new Set(allRows.map(r => String(r.key || '').trim().toLowerCase()).filter(Boolean));
+    wbKeys.forEach(k => {
+      if (rowFlagsStore[k]) wbFlagPayload[k] = rowFlagsStore[k];
+    });
+  }
   const nowIso = new Date().toISOString();
 
   const kvPairs = [
@@ -572,7 +632,8 @@ function syncTrackerConfigSheetBeforeSave(wb = workbook) {
     ['formLayoutKey', layoutKey],
     ['formLayoutJson', layoutVal ? JSON.stringify(layoutVal) : ''],
     ['tableColWidthsKey', widthKey],
-    ['tableColWidthsJson', widthVal ? JSON.stringify(widthVal) : '']
+    ['tableColWidthsJson', widthVal ? JSON.stringify(widthVal) : ''],
+    ['rowFlagsJson', Object.keys(wbFlagPayload).length > 0 ? JSON.stringify(wbFlagPayload) : '']
   ];
 
   kvPairs.forEach(([k, v], idx) => {
@@ -1318,6 +1379,7 @@ function applyRestoredStateSnapshotPayload(payload) {
   );
   formLayoutsStore = loadSavedJsonMapFromStorage(FORM_LAYOUTS_STORAGE_KEY);
   tableColWidthsStore = loadSavedJsonMapFromStorage(TABLE_COL_WIDTHS_STORAGE_KEY);
+  rowFlagsStore = loadSavedJsonMapFromStorage(ROW_FLAGS_STORAGE_KEY);
   rowLastAccessedStore = loadSavedJsonMapFromStorage(ROW_LAST_ACCESSED_STORAGE_KEY);
 
   const savedSurfaceTheme = localStorage.getItem(SURFACE_THEME_STORAGE_KEY);
@@ -1348,6 +1410,9 @@ function applyRestoredStateSnapshotPayload(payload) {
   }
   if (typeof setInverseListOrderPreference === 'function') {
     setInverseListOrderPreference(localStorage.getItem(INVERSE_LIST_STORAGE_KEY) === 'true', { persist: false });
+  }
+  if (typeof setKeepNewRequestOnEnterPreference === 'function') {
+    setKeepNewRequestOnEnterPreference(localStorage.getItem(KEEP_NEW_REQUEST_ON_ENTER_STORAGE_KEY) === 'true', { persist: false });
   }
   syncMirrorCopyCheckboxUI();
   if (typeof syncWorkspaceTabsUI === 'function') syncWorkspaceTabsUI();

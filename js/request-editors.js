@@ -41,19 +41,7 @@ function ensureStatusOptionExists(statusValue) {
   return canonical || String(statusValue || '').trim();
 }
 
-function formatCurrentTimestampPrefix() {
-  const now = new Date();
-  const datePart = now.toLocaleDateString('en-US', {
-    month: '2-digit',
-    day: '2-digit',
-    year: 'numeric'
-  });
-  const timePart = now.toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-  return `[${datePart} ${timePart}]`;
-}
+// Uses uniform formatCurrentTimestampPrefix() from core-ui.js ([MM-DD-YYYY hh:mm AM/PM])
 
 function insertTimestampIntoTextarea(textareaEl) {
   if (!textareaEl) return;
@@ -1592,6 +1580,111 @@ if (dockHeaderToggleZone) {
 // --- UNSAVED NEW REQUEST DRAFT AUTOSAVE & OVERWRITE PROTECTION ---
 const DOCK_NEW_DRAFT_STORAGE_KEY = 'trackerui_dock_new_draft_v1';
 let dockDraftSaveTimer = null;
+let lastRetainedEnterSaveSignature = '';
+let pendingNewDockFlagged = false;
+let lastEnterSubmitMeta = { scope: '', at: 0, focusId: '', customCol: '' };
+
+function computeDraftContentSignature(snap) {
+  if (!snap || typeof snap !== 'object') return '';
+  if (snap.isStandard && snap.fields) {
+    return JSON.stringify(snap.fields);
+  }
+  if (!snap.isStandard && snap.customValues) {
+    return JSON.stringify(snap.customValues);
+  }
+  return '';
+}
+
+function isRecentEnterSubmit(scope) {
+  return Boolean(
+    lastEnterSubmitMeta &&
+    lastEnterSubmitMeta.scope === scope &&
+    Date.now() - lastEnterSubmitMeta.at < 1500
+  );
+}
+
+function attachEnterSubmitTracker(formEl, scope) {
+  if (!formEl) return;
+  formEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.isComposing) return;
+    const tgt = e.target;
+    if (!tgt || !tgt.tagName) return;
+    const tag = tgt.tagName.toUpperCase();
+    const isTextareaTrigger = tag === 'TEXTAREA' && (e.ctrlKey || e.metaKey);
+    const isSingleLineTrigger = tag === 'INPUT' || tag === 'SELECT';
+    if (!isSingleLineTrigger && !isTextareaTrigger) return;
+    if (tag === 'INPUT' && ['button', 'submit', 'reset', 'checkbox', 'radio'].includes(String(tgt.type || '').toLowerCase())) {
+      return;
+    }
+    lastEnterSubmitMeta = {
+      scope,
+      at: Date.now(),
+      focusId: tgt.id || '',
+      customCol: (tgt.dataset && tgt.dataset.customCol) ? String(tgt.dataset.customCol) : ''
+    };
+    if (tag === 'SELECT' || isTextareaTrigger) {
+      e.preventDefault();
+      if (typeof formEl.requestSubmit === 'function') {
+        formEl.requestSubmit();
+      } else {
+        formEl.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      }
+    }
+  });
+}
+
+function restoreEnterSubmitFocus(formEl) {
+  if (!formEl || !lastEnterSubmitMeta) return;
+  const { focusId, customCol } = lastEnterSubmitMeta;
+  let el = focusId ? document.getElementById(focusId) : null;
+  if (!el && customCol) {
+    el = formEl.querySelector(`[data-custom-col="${customCol}"]`);
+  }
+  if (el && typeof el.focus === 'function') {
+    setTimeout(() => {
+      el.focus();
+      if (typeof el.select === 'function' && el.tagName === 'INPUT') {
+        el.select();
+      }
+    }, 20);
+  }
+}
+
+if (typeof chkKeepNewRequestOnEnter !== 'undefined' && chkKeepNewRequestOnEnter) {
+  chkKeepNewRequestOnEnter.checked = Boolean(typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter);
+  chkKeepNewRequestOnEnter.addEventListener('change', (e) => {
+    if (typeof setKeepNewRequestOnEnterPreference === 'function') {
+      setKeepNewRequestOnEnterPreference(e.target.checked);
+    } else {
+      keepNewRequestOnEnter = Boolean(e.target.checked);
+    }
+    showToast(
+      keepNewRequestOnEnter
+        ? 'Enter on New Request will save without clearing form fields.'
+        : 'Enter on New Request will save and reset the form.',
+      'info'
+    );
+  });
+}
+
+function syncDockFlagButtonUI() {
+  if (typeof btnDockToggleFlag === 'undefined' || !btnDockToggleFlag) return;
+  const activeKey = dockEditingTarget && dockEditingTarget.key ? dockEditingTarget.key : '';
+  const flagged = activeKey
+    ? (typeof isRowFlagged === 'function' && isRowFlagged(activeKey))
+    : Boolean(pendingNewDockFlagged);
+  btnDockToggleFlag.classList.toggle('is-flagged', flagged);
+  btnDockToggleFlag.setAttribute('aria-pressed', String(flagged));
+  btnDockToggleFlag.textContent = flagged ? '🚩 Flagged' : '🚩 Flag';
+}
+
+function syncTicketDetailsFlagButtonUI() {
+  if (typeof btnTicketToggleFlag === 'undefined' || !btnTicketToggleFlag || !activeTicketDetailsTarget) return;
+  const flagged = typeof isRowFlagged === 'function' && isRowFlagged(activeTicketDetailsTarget.key);
+  btnTicketToggleFlag.classList.toggle('is-flagged', flagged);
+  btnTicketToggleFlag.setAttribute('aria-pressed', String(flagged));
+  btnTicketToggleFlag.textContent = flagged ? '🚩 Flagged' : '🚩 Flag';
+}
 
 function getActiveDockDraftScopeKey() {
   const prof = (typeof activeProfileId === 'string' && activeProfileId) ? activeProfileId : 'default';
@@ -1687,7 +1780,12 @@ function hasUnsavedNewDockDraft() {
   if (dockEditingTarget || !bottomEditorDock || bottomEditorDock.style.display === 'none') {
     return false;
   }
-  return isNewDockDraftSnapshotNonEmpty(readNewDockDraftSnapshot());
+  const snap = readNewDockDraftSnapshot();
+  if (!isNewDockDraftSnapshotNonEmpty(snap)) return false;
+  if (lastRetainedEnterSaveSignature && computeDraftContentSignature(snap) === lastRetainedEnterSaveSignature) {
+    return false;
+  }
+  return true;
 }
 
 function getNewDockDraftSummaryLabel(snap) {
@@ -1725,6 +1823,7 @@ function saveNewDockDraftToStorage() {
     map[scopeKey] = snap;
     writeAllSavedDockDraftsMap(map);
     syncDockDraftIndicatorsUI();
+  syncDockFlagButtonUI();
     return true;
   } else {
     if (map[scopeKey]) {
@@ -1732,6 +1831,7 @@ function saveNewDockDraftToStorage() {
       writeAllSavedDockDraftsMap(map);
     }
     syncDockDraftIndicatorsUI();
+  syncDockFlagButtonUI();
     return false;
   }
 }
@@ -1748,6 +1848,7 @@ function clearSavedNewDockDraft() {
     writeAllSavedDockDraftsMap(map);
   }
   syncDockDraftIndicatorsUI();
+  syncDockFlagButtonUI();
 }
 
 function applySavedDraftToBottomDock(snap) {
@@ -1823,8 +1924,10 @@ async function confirmSwitchAwayFromUnsavedNewDraft(actionDesc = 'switch to anot
 }
 
 if (dockEntryForm) {
+  attachEnterSubmitTracker(dockEntryForm, 'dock');
   const scheduleDraftAutosave = () => {
     if (dockEditingTarget) return;
+    lastRetainedEnterSaveSignature = '';
     if (dockDraftSaveTimer) clearTimeout(dockDraftSaveTimer);
     dockDraftSaveTimer = setTimeout(() => {
       dockDraftSaveTimer = null;
@@ -1834,6 +1937,7 @@ if (dockEntryForm) {
   dockEntryForm.addEventListener('input', scheduleDraftAutosave);
   dockEntryForm.addEventListener('change', scheduleDraftAutosave);
 }
+attachEnterSubmitTracker(document.getElementById('entryForm'), 'modal');
 
 function syncBottomDockStateAfterLoad() {
   if (!bottomEditorDock) return;
@@ -1873,6 +1977,8 @@ function focusFirstEditorInput(scopeMode = 'dock') {
 
 function setBottomDockNewMode(focusInput = false, { restoreSavedDraft = false, clearDraft = false } = {}) {
   dockEditingTarget = null;
+  lastRetainedEnterSaveSignature = '';
+  pendingNewDockFlagged = false;
   if (!bottomEditorDock) return;
 
   if (clearDraft) {
@@ -1909,7 +2015,28 @@ function setBottomDockNewMode(focusInput = false, { restoreSavedDraft = false, c
   if (btnDockTicketDetails) {
     btnDockTicketDetails.style.display = 'none';
   }
-  if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
+  if (typeof btnDockToggleFlag !== 'undefined' && btnDockToggleFlag) {
+  btnDockToggleFlag.addEventListener('click', async () => {
+    if (dockEditingTarget && dockEditingTarget.key) {
+      if (typeof toggleRequestFlagByKey === 'function') {
+        await toggleRequestFlagByKey(dockEditingTarget.key);
+      }
+    } else {
+      pendingNewDockFlagged = !pendingNewDockFlagged;
+      syncDockFlagButtonUI();
+    }
+  });
+}
+
+if (typeof btnTicketToggleFlag !== 'undefined' && btnTicketToggleFlag) {
+  btnTicketToggleFlag.addEventListener('click', async () => {
+    if (activeTicketDetailsTarget && activeTicketDetailsTarget.key && typeof toggleRequestFlagByKey === 'function') {
+      await toggleRequestFlagByKey(activeTicketDetailsTarget.key);
+    }
+  });
+}
+
+if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
     btnDockSendToQueue.style.display = 'none';
   }
   if (btnDockCancelEdit) {
@@ -1939,6 +2066,7 @@ function setBottomDockNewMode(focusInput = false, { restoreSavedDraft = false, c
   }
 
   syncDockDraftIndicatorsUI();
+  syncDockFlagButtonUI();
 
   if (listBody) {
     listBody.querySelectorAll('tr.active-editing-row').forEach(tr => tr.classList.remove('active-editing-row'));
@@ -1992,7 +2120,28 @@ function loadRowIntoBottomDock(sheetName, rowNumber, focusInput = false, { expan
   if (btnDockTicketDetails) {
     btnDockTicketDetails.style.display = 'inline-block';
   }
-  if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
+  if (typeof btnDockToggleFlag !== 'undefined' && btnDockToggleFlag) {
+  btnDockToggleFlag.addEventListener('click', async () => {
+    if (dockEditingTarget && dockEditingTarget.key) {
+      if (typeof toggleRequestFlagByKey === 'function') {
+        await toggleRequestFlagByKey(dockEditingTarget.key);
+      }
+    } else {
+      pendingNewDockFlagged = !pendingNewDockFlagged;
+      syncDockFlagButtonUI();
+    }
+  });
+}
+
+if (typeof btnTicketToggleFlag !== 'undefined' && btnTicketToggleFlag) {
+  btnTicketToggleFlag.addEventListener('click', async () => {
+    if (activeTicketDetailsTarget && activeTicketDetailsTarget.key && typeof toggleRequestFlagByKey === 'function') {
+      await toggleRequestFlagByKey(activeTicketDetailsTarget.key);
+    }
+  });
+}
+
+if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
     const canQueue = Boolean(teamRootDirHandle || cachedTeamRootDirHandle || parentDirHandle || supervisorDirHandle);
     btnDockSendToQueue.style.display = canQueue ? 'inline-block' : 'none';
   }
@@ -2023,6 +2172,7 @@ function loadRowIntoBottomDock(sheetName, rowNumber, focusInput = false, { expan
   }
 
   syncDockDraftIndicatorsUI();
+  syncDockFlagButtonUI();
 
   if (listBody) {
     listBody.querySelectorAll('tr').forEach(tr => {
@@ -2117,6 +2267,9 @@ async function openNewRequestModal() {
   delete modalKeyEl.dataset.copyKey;
 
   document.getElementById('entryForm').reset();
+  if (typeof chkModalFlagged !== 'undefined' && chkModalFlagged) {
+    chkModalFlagged.checked = false;
+  }
   const defaultSt = getDefaultStatus();
   ensureStatusOptionExists(defaultSt);
   fStatus.value = defaultSt;
@@ -2141,6 +2294,9 @@ function openEditModal(sheetName, rowNumber) {
   if (!item) return;
 
   editingTarget = { sheetName, rowNumber, key: item.key };
+  if (typeof chkModalFlagged !== 'undefined' && chkModalFlagged) {
+    chkModalFlagged.checked = Boolean(typeof isRowFlagged === 'function' && isRowFlagged(item.key));
+  }
   document.getElementById('modalTitle').textContent = `Edit Request (${sheetName} • Row ${rowNumber})`;
   const modalKeyEl = document.getElementById('modalKeyDisplay');
   modalKeyEl.classList.add('key-chip-copyable');
@@ -2277,7 +2433,7 @@ function findExistingMatchingRequestForNewEntry(formValues) {
   return null;
 }
 
-async function saveRequestToWorkbook(targetInfo, formValues) {
+async function saveRequestToWorkbook(targetInfo, formValues, { preserveDockFormState = false } = {}) {
   const currentSheetName = targetInfo ? targetInfo.sheetName : sheetSelect.value;
 
   if (formValues && formValues.isCustomSchema && formValues.customValues) {
@@ -2289,10 +2445,19 @@ async function saveRequestToWorkbook(targetInfo, formValues) {
       showToast('Please enter at least one field before saving.', 'warning');
       return false;
     }
+    if (activeSchemaConfig.notesCol) {
+      const nKey = `col_${activeSchemaConfig.notesCol}`;
+      const rawCustomNotes = String(formValues.customValues[nKey] || '').trim();
+      if (rawCustomNotes && typeof normalizeNotesBlockUniform === 'function') {
+        const normCustomNotes = normalizeNotesBlockUniform(rawCustomNotes, currentSheetName, { stampUntimestampedWithNow: true });
+        formValues.customValues[nKey] = normCustomNotes;
+        formValues.notes = normCustomNotes;
+      }
+    }
   }
 
   if (!pendingPrimarySaveState) {
-    await loadWorkbookFromDisk(currentSheetName, { skipStagedRecoveryCheck: true });
+    await loadWorkbookFromDisk(currentSheetName, { skipStagedRecoveryCheck: true, preserveDockFormState: true });
   }
   const worksheet = workbook.getWorksheet(currentSheetName);
   if (!worksheet) {
@@ -2314,7 +2479,10 @@ async function saveRequestToWorkbook(targetInfo, formValues) {
   const actionVal = String(formValues.action || '').trim();
   const yardVal = shouldDefaultUpper(7) ? String(formValues.yard || '').trim().toUpperCase() : String(formValues.yard || '').trim();
   const lotsVal = String(formValues.lots || '').trim();
-  const notesVal = String(formValues.notes || '').trim();
+  const rawNotesVal = String(formValues.notes || '').trim();
+  const notesVal = (rawNotesVal && typeof normalizeNotesBlockUniform === 'function')
+    ? normalizeNotesBlockUniform(rawNotesVal, currentSheetName, { stampUntimestampedWithNow: true })
+    : rawNotesVal;
   const statusVal = String(formValues.status || '').trim();
 
   let targetRowNum;
@@ -2328,6 +2496,18 @@ async function saveRequestToWorkbook(targetInfo, formValues) {
     targetRowNum = getNextEmptyRow(worksheet);
     reusedDuplicateMatch = findExistingMatchingRequestForNewEntry(formValues);
     trackingKey = reusedDuplicateMatch ? reusedDuplicateMatch.key : generateTrackingGuid();
+  }
+
+  if (typeof formValues.flagged === 'boolean' && typeof setRowFlagState === 'function') {
+    const prevFlagged = typeof isRowFlagged === 'function' ? isRowFlagged(trackingKey) : false;
+    if (!targetInfo || formValues.flagged !== prevFlagged) {
+      if (formValues.flagged || targetInfo) {
+        setRowFlagState(trackingKey, formValues.flagged, {
+          flaggedBy: (agentIdentity && agentIdentity.agentName) || 'Agent',
+          persist: true
+        });
+      }
+    }
   }
 
   const colMap = getWorksheetColumnMap(worksheet);
@@ -2401,7 +2581,8 @@ async function saveRequestToWorkbook(targetInfo, formValues) {
   if (saveResult) {
     await loadWorkbookFromDisk(currentSheetName, {
       skipStagedRecoveryCheck: true,
-      preserveStatus: saveResult === 'mirror-locked'
+      preserveStatus: saveResult === 'mirror-locked',
+      preserveDockFormState
     });
     notifyDuplicateUuidLink();
     return true;
@@ -2426,10 +2607,21 @@ async function saveRequestToWorkbook(targetInfo, formValues) {
 
 document.getElementById('entryForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const wasEditingModal = Boolean(editingTarget);
+  const keepFieldsOnEnter = Boolean(!wasEditingModal && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter && isRecentEnterSubmit('modal'));
   const payload = readFormPayloadFromScope('modal');
-  const ok = await saveRequestToWorkbook(editingTarget, payload);
+  if (typeof chkModalFlagged !== 'undefined' && chkModalFlagged) {
+    payload.flagged = Boolean(chkModalFlagged.checked);
+  }
+  const ok = await saveRequestToWorkbook(editingTarget, payload, { preserveDockFormState: keepFieldsOnEnter });
   if (ok || pendingPrimarySaveState) {
-    editModal.classList.remove('open');
+    if (keepFieldsOnEnter) {
+      lastEnterSubmitMeta = { scope: '', at: 0, focusId: lastEnterSubmitMeta.focusId, customCol: lastEnterSubmitMeta.customCol };
+      restoreEnterSubmitFocus(document.getElementById('entryForm'));
+      showToast('New request saved to tracker (fields kept).', 'success');
+    } else {
+      editModal.classList.remove('open');
+    }
   }
 });
 
@@ -2437,19 +2629,47 @@ if (dockEntryForm) {
   dockEntryForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const wasEditing = Boolean(dockEditingTarget);
+    const keepFieldsOnEnter = Boolean(!wasEditing && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter && isRecentEnterSubmit('dock'));
+    const retainedSnap = keepFieldsOnEnter ? readNewDockDraftSnapshot() : null;
+    const retainedFlagged = pendingNewDockFlagged;
     const payload = readFormPayloadFromScope('dock');
-    const ok = await saveRequestToWorkbook(dockEditingTarget, payload);
+    if (!wasEditing) {
+      payload.flagged = Boolean(pendingNewDockFlagged);
+    }
+    const ok = await saveRequestToWorkbook(dockEditingTarget, payload, { preserveDockFormState: keepFieldsOnEnter });
     if (ok) {
       if (!wasEditing) {
         clearSavedNewDockDraft();
-        setBottomDockNewMode(false);
-        showToast('New request added and saved.', 'success');
+        if (keepFieldsOnEnter && retainedSnap) {
+          dockEditingTarget = null;
+          applySavedDraftToBottomDock(retainedSnap);
+          pendingNewDockFlagged = retainedFlagged;
+          lastRetainedEnterSaveSignature = computeDraftContentSignature(retainedSnap);
+          syncDockDraftIndicatorsUI();
+          syncDockFlagButtonUI();
+          lastEnterSubmitMeta = { scope: '', at: 0, focusId: lastEnterSubmitMeta.focusId, customCol: lastEnterSubmitMeta.customCol };
+          restoreEnterSubmitFocus(dockEntryForm);
+          showToast('New request saved to tracker (fields kept).', 'success');
+        } else {
+          setBottomDockNewMode(false);
+          showToast('New request added and saved.', 'success');
+        }
       } else {
         showToast('Request changes saved to workbook.', 'success');
       }
     } else if (pendingPrimarySaveState && !wasEditing) {
       clearSavedNewDockDraft();
-      setBottomDockNewMode(false);
+      if (keepFieldsOnEnter && retainedSnap) {
+        dockEditingTarget = null;
+        applySavedDraftToBottomDock(retainedSnap);
+        pendingNewDockFlagged = retainedFlagged;
+        lastRetainedEnterSaveSignature = computeDraftContentSignature(retainedSnap);
+        syncDockDraftIndicatorsUI();
+        syncDockFlagButtonUI();
+        restoreEnterSubmitFocus(dockEntryForm);
+      } else {
+        setBottomDockNewMode(false);
+      }
     }
   });
 }
@@ -2545,6 +2765,7 @@ function renderTicketDetailsModal(seedItem) {
     const hasNotesCol = activeSchemaConfig.isStandardSchema || Boolean(activeSchemaConfig.notesCol);
     ticketQuickNoteForm.style.display = hasNotesCol ? 'block' : 'none';
   }
+  syncTicketDetailsFlagButtonUI();
 
   if (ticketDetailsMetaGrid) {
     if (!activeSchemaConfig.isStandardSchema && activeSchemaConfig.columns.length > 0) {
@@ -2665,6 +2886,64 @@ function renderTicketDetailsModal(seedItem) {
 
   if (ticketTimelineList) {
     ticketTimelineList.innerHTML = '';
+    const coordOv = typeof getActiveCoordinatorOverlayForItem === 'function'
+      ? getActiveCoordinatorOverlayForItem(latest)
+      : (typeof getLedgerOverlayForUuid === 'function' ? getLedgerOverlayForUuid(latest.key) : null);
+    if (coordOv && (coordOv.hasActiveStatusOverride || (coordOv.tags && coordOv.tags.length > 0) || (coordOv.ledgerNotes && coordOv.ledgerNotes.length > 0))) {
+      const ovBanner = document.createElement('div');
+      ovBanner.className = 'coord-overlay-banner';
+      const ovParts = [];
+      if (coordOv.hasActiveStatusOverride) {
+        ovParts.push(`<span class="coord-override-pill">📌 Coordinator Status: ${escapeHtml(coordOv.statusOverride)} (${escapeHtml(coordOv.statusUpdatedBy || 'Coordinator')})</span>`);
+      }
+      if (Array.isArray(coordOv.tags) && coordOv.tags.length > 0) {
+        ovParts.push(coordOv.tags.map(t => `<span class="coord-tag-pill">🏷️ ${escapeHtml(t)}</span>`).join(' '));
+      }
+      if (Array.isArray(coordOv.ledgerNotes) && coordOv.ledgerNotes.length > 0) {
+        ovParts.push(`<span style="font-size:0.75rem; color:var(--text-secondary);">💬 ${coordOv.ledgerNotes.length} coordinator note(s)</span>`);
+      }
+      const applyBtnHtml = coordOv.hasActiveStatusOverride
+        ? `<button type="button" id="btnApplyCoordStatusOverride" class="btn-primary btn-sm" data-coord-status="${escapeHtml(coordOv.statusOverride)}">✓ Apply "${escapeHtml(coordOv.statusOverride)}" to ${escapeHtml(latest.sheetName)}</button>`
+        : '';
+      ovBanner.innerHTML = `
+        <div class="coord-overlay-banner-left"><strong>LedgerUI Overlay:</strong> ${ovParts.join(' ')}</div>
+        ${applyBtnHtml}
+      `;
+      ticketTimelineList.appendChild(ovBanner);
+      const applyBtn = ovBanner.querySelector('#btnApplyCoordStatusOverride');
+      if (applyBtn) {
+        applyBtn.addEventListener('click', async () => {
+          const targetStatus = applyBtn.dataset.coordStatus;
+          if (!targetStatus) return;
+          const updatedCustom = latest.customValues ? { ...latest.customValues } : null;
+          if (updatedCustom && activeSchemaConfig && activeSchemaConfig.statusCol) {
+            updatedCustom[`col_${activeSchemaConfig.statusCol}`] = targetStatus;
+          }
+          const appliedOk = await saveRequestToWorkbook(
+            { sheetName: latest.sheetName, rowNumber: latest.rowNumber, key: latest.key },
+            {
+              subject: latest.subject,
+              ticket: latest.ticket,
+              broker: latest.broker,
+              master: latest.master,
+              bidder: latest.bidder,
+              action: latest.action,
+              yard: latest.yard,
+              lots: latest.lots,
+              notes: latest.notes,
+              status: targetStatus,
+              customValues: updatedCustom
+            }
+          );
+          if (appliedOk) {
+            const refreshed = allRows.find(r => r.sheetName === latest.sheetName && r.rowNumber === latest.rowNumber) ||
+              allRows.find(r => r.key === latest.key);
+            if (refreshed) renderTicketDetailsModal(refreshed);
+            showToast(`Applied coordinator status "${targetStatus}" to ${latest.sheetName}.`, 'success');
+          }
+        });
+      }
+    }
     history.forEach((entry, idx) => {
       const isOrigin = idx === 0;
       const isLatest = idx === history.length - 1;
@@ -2716,6 +2995,27 @@ if (btnTicketEditInDock) {
     if (!activeTicketDetailsTarget) return;
     ticketDetailsModal.classList.remove('open');
     loadRowIntoBottomDock(activeTicketDetailsTarget.sheetName, activeTicketDetailsTarget.rowNumber, true);
+  });
+}
+
+if (typeof btnDockToggleFlag !== 'undefined' && btnDockToggleFlag) {
+  btnDockToggleFlag.addEventListener('click', async () => {
+    if (dockEditingTarget && dockEditingTarget.key) {
+      if (typeof toggleRequestFlagByKey === 'function') {
+        await toggleRequestFlagByKey(dockEditingTarget.key);
+      }
+    } else {
+      pendingNewDockFlagged = !pendingNewDockFlagged;
+      syncDockFlagButtonUI();
+    }
+  });
+}
+
+if (typeof btnTicketToggleFlag !== 'undefined' && btnTicketToggleFlag) {
+  btnTicketToggleFlag.addEventListener('click', async () => {
+    if (activeTicketDetailsTarget && activeTicketDetailsTarget.key && typeof toggleRequestFlagByKey === 'function') {
+      await toggleRequestFlagByKey(activeTicketDetailsTarget.key);
+    }
   });
 }
 

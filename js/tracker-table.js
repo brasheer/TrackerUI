@@ -1300,6 +1300,23 @@ function clearAllSortAndFilters() {
   renderList();
 }
 
+function getActiveCoordinatorOverlayForItem(item) {
+  if (!item || !item.key || typeof getLedgerOverlayForUuid !== 'function') return null;
+  const ov = getLedgerOverlayForUuid(item.key);
+  if (!ov) return null;
+  let hasActiveStatusOverride = false;
+  if (ov.statusOverride) {
+    const ovStatusMs = Date.parse(ov.statusUpdatedAt || '') || 0;
+    const itemStatus = String(getEffectiveItemStatus(item) || '').trim();
+    const baseMatches = !ov.statusBase || itemStatus.toLowerCase() === String(ov.statusBase).trim().toLowerCase();
+    hasActiveStatusOverride = baseMatches || !ovStatusMs;
+  }
+  return {
+    ...ov,
+    hasActiveStatusOverride
+  };
+}
+
 function buildItemSearchHaystack(item) {
   const customParts = item.customValues ? Object.values(item.customValues) : [];
   let accessedText = '';
@@ -1310,6 +1327,8 @@ function buildItemSearchHaystack(item) {
       accessedText = `${fmt.short} ${fmt.full}`;
     }
   }
+  const ov = getActiveCoordinatorOverlayForItem(item);
+  const flaggedWord = (typeof isRowFlagged === 'function' && isRowFlagged(item.key)) ? 'flagged' : '';
   return [
     item.subject,
     item.ticket,
@@ -1324,7 +1343,11 @@ function buildItemSearchHaystack(item) {
     ...customParts,
     item.key,
     item.sheetName,
-    accessedText
+    accessedText,
+    flaggedWord,
+    ov && Array.isArray(ov.tags) ? ov.tags.join(' ') : '',
+    ov && ov.hasActiveStatusOverride ? ov.statusOverride : '',
+    ov && ov.ledgerNote ? ov.ledgerNote : ''
   ].join(' ').toLowerCase();
 }
 
@@ -1396,6 +1419,21 @@ function syncInverseListButtonUI() {
     : 'Put newer requests at the top and older requests at the bottom';
 }
 
+function syncFlaggedOnlyButtonUI(flaggedCount = 0) {
+  if (typeof btnToggleFlaggedOnly === 'undefined' || !btnToggleFlaggedOnly) return;
+  const isFlagOnly = Boolean(typeof flaggedOnlyFilter !== 'undefined' && flaggedOnlyFilter);
+  btnToggleFlaggedOnly.classList.toggle('active', isFlagOnly);
+  btnToggleFlaggedOnly.setAttribute('aria-checked', String(isFlagOnly));
+  btnToggleFlaggedOnly.setAttribute('aria-pressed', String(isFlagOnly));
+  const suffix = flaggedCount > 0 ? ` (${flaggedCount})` : '';
+  if (typeof flaggedOnlyLabel !== 'undefined' && flaggedOnlyLabel) {
+    flaggedOnlyLabel.textContent = isFlagOnly ? `🚩 Flagged Only${suffix}` : `🚩 Flagged${suffix}`;
+  }
+  btnToggleFlaggedOnly.title = isFlagOnly
+    ? 'Showing only flagged requests — click to show all requests'
+    : 'Show only requests flagged for follow-up (synced with LedgerUI)';
+}
+
 function renderList() {
   const query = searchInput.value.trim().toLowerCase();
   const scope = scopeSelect.value;
@@ -1430,16 +1468,21 @@ function renderList() {
   });
 
   const completedInBaseCount = baseFiltered.filter(item => isCompletedStatus(getEffectiveItemStatus(item))).length;
+  const flaggedInBaseCount = baseFiltered.filter(item => typeof isRowFlagged === 'function' && isRowFlagged(item.key)).length;
   syncHideCompletedButtonUI(completedInBaseCount);
   syncHideUuidButtonUI();
   syncInverseListButtonUI();
+  syncFlaggedOnlyButtonUI(flaggedInBaseCount);
 
   const explicitCompletedStatusFilter = Boolean(
     activeFilter && activeFilter.field === 'status' && isCompletedStatus(activeFilter.value)
   );
-  const filtered = (hideCompletedRequests && !explicitCompletedStatusFilter)
+  let filtered = (hideCompletedRequests && !explicitCompletedStatusFilter)
     ? baseFiltered.filter(item => !isCompletedStatus(getEffectiveItemStatus(item)))
     : baseFiltered;
+  if (typeof flaggedOnlyFilter !== 'undefined' && flaggedOnlyFilter) {
+    filtered = filtered.filter(item => typeof isRowFlagged === 'function' && isRowFlagged(item.key));
+  }
 
   const sorted = sortRowsList(filtered);
   currentlyVisibleRows = sorted;
@@ -1635,6 +1678,18 @@ function renderList() {
     const keyActiveClass = isFieldFilterActive('key', item.key) ? ' active-filter-match' : '';
     const metaBarColSpan = Math.max(1, colSpan - 2);
     const keyCopyBtnHtml = copyBtnFn(item.key, 'Tracking ID');
+    const rowFlagged = typeof isRowFlagged === 'function' && isRowFlagged(item.key);
+    const rowFlagTitle = rowFlagged
+      ? 'Flagged for follow-up (synced with LedgerUI) — click to unflag'
+      : 'Flag request for follow-up (syncs to LedgerUI)';
+    const rowFlagBtnHtml = `<button type="button" class="btn-row-flag${rowFlagged ? ' is-flagged' : ''}" data-toggle-flag-key="${escapeHtml(item.key)}" title="${escapeHtml(rowFlagTitle)}" aria-pressed="${rowFlagged ? 'true' : 'false'}">🚩</button>`;
+    const coordOv = getActiveCoordinatorOverlayForItem(item);
+    const coordTagsHtml = (coordOv && Array.isArray(coordOv.tags) && coordOv.tags.length > 0)
+      ? coordOv.tags.map(t => `<span class="coord-tag-pill" title="LedgerUI Coordinator Tag">🏷️ ${escapeHtml(t)}</span>`).join('')
+      : '';
+    const coordOverrideBadgeHtml = (coordOv && coordOv.hasActiveStatusOverride)
+      ? `<span class="coord-override-pill" title="LedgerUI Coordinator Status Override by ${escapeHtml(coordOv.statusUpdatedBy || 'Coordinator')}">📌 Coord: ${escapeHtml(coordOv.statusOverride)}</span>`
+      : '';
     metaTr.innerHTML = `
       <td colspan="${metaBarColSpan}" class="tracker-meta-bar-cell">
         <div class="tracker-meta-bar">
@@ -1643,6 +1698,8 @@ function renderList() {
               🔍 ${escapeHtml(item.key)}
             </span>${keyCopyBtnHtml}
           </span>
+          ${rowFlagged ? '<span class="coord-tag-pill" style="border-color:var(--danger); color:var(--danger-text); background:var(--danger-soft);">🚩 Flagged</span>' : ''}
+          ${coordTagsHtml}
         </div>
       </td>
     `;
@@ -1672,6 +1729,7 @@ function renderList() {
                 <span class="badge clickable-badge ${stBadgeClass}${stActive}" data-filter-field="${fieldKey}" data-filter-label="${escapeHtml(c.header)}" data-filter-val="${escapeHtml(stText)}" title="Click to filter by ${escapeHtml(c.header)}: ${escapeHtml(stText)}">
                   ${escapeHtml(stText)}
                 </span>
+                ${coordOverrideBadgeHtml}
                 ${statusAccessedCornerHtml}
               </div>
             </td>
@@ -1725,6 +1783,7 @@ function renderList() {
         ${customCellsHtml}
         <td>
           <div class="row-actions-group">
+            ${rowFlagBtnHtml}
             <button type="button" class="btn-details" data-sheet="${escapeHtml(item.sheetName)}" data-row="${item.rowNumber}" title="View Details &amp; Aggregated Timestamped Notes">Details</button>
             <button type="button" class="btn-edit" data-sheet="${escapeHtml(item.sheetName)}" data-row="${item.rowNumber}" title="Load into Bottom Editor (Double-click for Modal)">Edit</button>
           </div>
@@ -1815,7 +1874,7 @@ function renderList() {
         case 'notes':
           return `<td class="notes-cell"><div class="notes-preview" id="note-${idx}">${escapeHtml(noteText)}</div>${isLongNote ? `<span class="notes-toggle" data-target="note-${idx}">[+ Expand]</span>` : ''}</td>`;
         case 'status':
-          return `<td class="tracker-status-cell"><div class="status-cell-wrap"><span class="badge clickable-badge ${stdStatusBadgeClass}${statusActiveClass}" data-filter-field="status" data-filter-label="Status" data-filter-val="${escapeHtml(item.status)}" title="Click to show all requests with Status: ${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>${statusAccessedCornerHtml}</div></td>`;
+          return `<td class="tracker-status-cell"><div class="status-cell-wrap"><span class="badge clickable-badge ${stdStatusBadgeClass}${statusActiveClass}" data-filter-field="status" data-filter-label="Status" data-filter-val="${escapeHtml(item.status)}" title="Click to show all requests with Status: ${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>${coordOverrideBadgeHtml}${statusAccessedCornerHtml}</div></td>`;
         case 'extra': {
           const fKey = `col_${s.colIndex}`;
           const ev = (item.customValues && item.customValues[fKey] !== undefined) ? String(item.customValues[fKey]).trim() : '';
@@ -1846,6 +1905,7 @@ function renderList() {
       ${stdCellsHtml}
       <td>
         <div class="row-actions-group">
+          ${rowFlagBtnHtml}
           <button type="button" class="btn-details" data-sheet="${escapeHtml(item.sheetName)}" data-row="${item.rowNumber}" title="View Ticket Details &amp; Aggregated Timestamped Notes">Details</button>
           <button type="button" class="btn-edit" data-sheet="${escapeHtml(item.sheetName)}" data-row="${item.rowNumber}" title="Load into Bottom Editor (Double-click for Modal)">Edit</button>
         </div>
@@ -2692,6 +2752,39 @@ if (typeof btnToggleInverseList !== 'undefined' && btnToggleInverseList) {
   });
 }
 
+if (typeof btnToggleFlaggedOnly !== 'undefined' && btnToggleFlaggedOnly) {
+  syncFlaggedOnlyButtonUI(0);
+  btnToggleFlaggedOnly.addEventListener('click', () => {
+    flaggedOnlyFilter = !flaggedOnlyFilter;
+    syncFlaggedOnlyButtonUI();
+    renderList();
+  });
+}
+
+async function toggleRequestFlagByKey(trackingKey) {
+  const normKey = String(trackingKey || '').trim().toLowerCase();
+  if (!normKey || typeof setRowFlagState !== 'function' || typeof isRowFlagged !== 'function') return;
+  const nextFlagged = !isRowFlagged(normKey);
+  setRowFlagState(normKey, nextFlagged, {
+    flaggedBy: (agentIdentity && agentIdentity.agentName) || 'Agent',
+    persist: true
+  });
+  renderList();
+  if (typeof syncDockFlagButtonUI === 'function') syncDockFlagButtonUI();
+  if (typeof syncTicketDetailsFlagButtonUI === 'function') syncTicketDetailsFlagButtonUI();
+  if (typeof saveWorkbookToDisk === 'function' && workbook && workingFileHandle) {
+    await saveWorkbookToDisk({ silentLockAlert: true }).catch(() => {});
+  } else if (typeof writeJsonViewOnlyMirror === 'function') {
+    await writeJsonViewOnlyMirror().catch(() => {});
+  }
+  showToast(
+    nextFlagged
+      ? '🚩 Request flagged (will sync with LedgerUI).'
+      : 'Flag cleared from request.',
+    'info'
+  );
+}
+
 function refreshRowLastAccessedDOM(trackingKey) {
   const normKey = String(trackingKey || '').trim().toLowerCase();
   if (!normKey || !listBody || typeof getRowLastAccessedMs !== 'function' || typeof formatRowLastAccessedLabel !== 'function') {
@@ -2716,6 +2809,14 @@ listBody.addEventListener('click', async (e) => {
     if (typeof copyTextToClipboard === 'function') {
       copyTextToClipboard(copyBtn.dataset.copyVal, copyBtn.dataset.copyLabel || 'Value', copyBtn);
     }
+    return;
+  }
+
+  const flagBtn = e.target.closest('.btn-row-flag[data-toggle-flag-key]');
+  if (flagBtn) {
+    e.stopPropagation();
+    e.preventDefault();
+    await toggleRequestFlagByKey(flagBtn.dataset.toggleFlagKey);
     return;
   }
 
