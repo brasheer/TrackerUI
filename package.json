@@ -1,6 +1,6 @@
 {
   "name": "tracker-ui",
-  "version": "1.25.1",
+  "version": "1.25.2",
   "private": true,
   "description": "Support tracker and daily rollover workspace for agent Excel workbooks.",
   "dependencies": {

@@ -8,7 +8,16 @@ This document records the version release history, major feature rollouts, bug f
 
 ## Version Release History
 
-### `v1.25.1` (Current — `main`)
+### `v1.25.2` (Current — `main`)
+- **📖 Comprehensive User Manual Update (`USER_MANUAL.md`, `index.html` `#userManualModal`)**:
+  - Updated both [`USER_MANUAL.md`](USER_MANUAL.md) and the interactive in-app **User Manual & Reference Guide (`#userManualModal`)** from `v1.19.2` to `v1.25.2`:
+    - Documented the split **`🛠️ Tools ▾`** and **`⚙️ Setup ▾`** menus, custom **Color Themes** & **Accent Color** palettes, **`Keep Request Fields on Enter Save`**, **Agent Identity** (`TrackerConfig` + first-connect onboarding), and **Team Root Auto-Scaffolding**.
+    - Replaced retired `(VIEW ONLY).xlsx` and in-app Master Rollup references with lock-free **`_ViewOnly_JSON/`** mirroring, foreign-workbook owner preservation, **`_SharedQueue/`** (`Shared Queue` header button, `Whose Queue` pills, `📤 Send to Queue`, out-sick/takeover claiming, claim audit stamps), and **Contract `v1.3` Bidirectional LedgerUI Sync** (`🚩` flags, chronological `ledgerNotes[]`, `📌 Coord:` status overrides, and `🏷️` tags).
+    - Documented the 4 persistent toolbar switches (`Hide Completed`, `Hide ID`, `Newest First`, `🚩 Flagged`), green `Complete` row highlights, resizable table columns, wrapped Master/Bidder tokens, uniform **`[MM-DD-YYYY hh:mm AM/PM]`** timestamps, decoupled `Broker ↔ Master #` auto-fill + `Yard #` dropdown, auto-saved drafts, Full-Column Schema Manager, **Cross-Workbook Prior-Month Rollover**, Scratch Sheet text formatting (`Ctrl+B`/`I`/`U` & alignment), rolling **`_Backups/`**, and **`_State/` Chrome-wipe recovery**.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v74'` in [`sw.js`](sw.js) and synced `?v=1.25.2` across [`index.html`](index.html), [`js/core-ui.js`](js/core-ui.js), and [`package.json`](package.json).
+
+### `v1.25.1` (`main`)
 - **🚩 Bidirectional Flag Sync Fix (`js/request-editors.js`, `js/core-ui.js`, `js/tracker-table.js`, `js/shared-queue.js`)**:
   - Removed accidentally duplicated `btnDockToggleFlag` and `btnTicketToggleFlag` click listeners inside `resetBottomDockToNewMode()` and `loadRowIntoBottomDock()` that caused each row click to stack additional listeners and toggle flags repeatedly on a single click.
   - Added a per-key re-entrancy guard (`flagToggleInFlightKeys`) in `toggleRequestFlagByKey()` so rapid clicks cannot race disk saves.

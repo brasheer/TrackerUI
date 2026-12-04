@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TrackerUI v1.25.1</title>
+  <title>TrackerUI v1.25.2</title>
 
   <!-- PWA Meta & Manifest -->
   <meta name="theme-color" id="metaThemeColor" content="#0f172a">
@@ -18,7 +18,7 @@
 
   <!-- ExcelJS preserves cell styles, column widths, and hidden columns -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" integrity="sha256-fknaaFiOJQ27i7oZDSyqirN4fMAoS9odiy+AXE33Qsk=" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="css/styles.css?v=1.25.1">
+  <link rel="stylesheet" href="css/styles.css?v=1.25.2">
 </head>
 <body>
 
@@ -32,7 +32,7 @@
         </svg>
       </div>
       <h1>TrackerUI</h1>
-      <span class="version-tag" id="appVersionTag" data-app-version title="TrackerUI v1.25.1 — Click to check for updates &amp; refresh app cache">v1.25.1</span>
+      <span class="version-tag" id="appVersionTag" data-app-version title="TrackerUI v1.25.2 — Click to check for updates &amp; refresh app cache">v1.25.2</span>
     </div>
 
     <div class="header-actions">
@@ -521,7 +521,7 @@
                 </svg>
                 <span>Check for Updates &amp; Clear Cache</span>
               </span>
-              <span class="menu-item-meta" data-app-version>v1.25.1</span>
+              <span class="menu-item-meta" data-app-version>v1.25.2</span>
             </button>
           </div>
         </div>
@@ -1885,7 +1885,7 @@
       <div class="modal-header user-manual-header">
         <div>
           <h3 id="userManualTitle">TrackerUI User Manual &amp; Reference Guide</h3>
-          <div class="modal-subtitle">Complete feature guide, where-to-click instructions, live screenshots &amp; keyboard shortcuts</div>
+          <div class="modal-subtitle">Complete feature guide, where-to-click instructions, Shared Queue &amp; LedgerUI sync, screenshots &amp; shortcuts</div>
         </div>
         <div class="user-manual-header-controls">
           <div class="manual-search-wrap">
@@ -1901,20 +1901,20 @@
         <nav class="user-manual-toc" aria-label="User Manual Table of Contents">
           <div class="manual-toc-header">Table of Contents</div>
           <div id="userManualTocList" class="manual-toc-list">
-            <button type="button" class="manual-toc-item active" data-manual-target="manual-sec-1">1. Getting Started &amp; Chrome Check</button>
+            <button type="button" class="manual-toc-item active" data-manual-target="manual-sec-1">1. Getting Started &amp; Agent Identity</button>
             <button type="button" class="manual-toc-item" data-manual-target="manual-sec-2">2. Workspace Layout &amp; Display Modes</button>
-            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-3">3. Dual-Write, Tab Lock &amp; Fail-Safe</button>
-            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-4">4. Tools &amp; Setup Menu</button>
-            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-5">5. Requests, Overdue/Waiting &amp; Copy</button>
-            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-6">6. Grab Ticket, Pull Prior &amp; Sync</button>
-            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-7">7. Custom Schemas &amp; Form Layout</button>
-            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-8">8. Ticket Details &amp; Timeline</button>
+            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-3">3. JSON Mirror, Tab Lock &amp; Fail-Safe</button>
+            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-4">4. Split Tools &amp; Setup Menus</button>
+            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-5">5. Switches, Flags, Highlights &amp; Resize</button>
+            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-6">6. Grab Ticket, Drafts &amp; Enter Save</button>
+            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-7">7. Full-Column Schema &amp; Form Layout</button>
+            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-8">8. Ticket Details &amp; Coord Overlays</button>
             <button type="button" class="manual-toc-item" data-manual-target="manual-sec-9">9. Search, Batch &amp; Row Copy/Paste</button>
-            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-10">10. Smart Rollover &amp; Overdue Aging</button>
-            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-11">11. Scratch Sheets, Types &amp; Fill Handle</button>
+            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-10">10. Daily &amp; Cross-Workbook Rollover</button>
+            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-11">11. Scratch Sheets, Styles &amp; Auto-Filter</button>
             <button type="button" class="manual-toc-item" data-manual-target="manual-sec-12">12. Excel Functions &amp; Formula Syntax</button>
-            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-13">13. Supervisor Rollup &amp; Inspector</button>
-            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-14">14. Config Backups &amp; PWA Cache</button>
+            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-13">13. Team Root, Shared Queue &amp; LedgerUI</button>
+            <button type="button" class="manual-toc-item" data-manual-target="manual-sec-14">14. Backups, _State/ Recovery &amp; Updates</button>
             <button type="button" class="manual-toc-item" data-manual-target="manual-sec-15">15. Quick Reference &amp; Shortcuts</button>
           </div>
         </nav>
@@ -1927,15 +1927,16 @@
 
           <!-- Section 1 -->
           <article id="manual-sec-1" class="manual-section">
-            <h4>1. Browser Requirements &amp; Getting Started</h4>
+            <h4>1. Browser Requirements, First-Time Setup &amp; Agent Identity</h4>
             <div class="manual-callout callout-important">
-              <strong>Important — Use Google Chrome in Desktop Mode:</strong> TrackerUI uses the Chromium <strong>File System Access API</strong> (<code>window.showDirectoryPicker</code>) to read and write <code>.xlsx</code> workbooks directly in your local or OneDrive folders. Opening the app in another browser or mobile viewport triggers a compatibility reminder that TrackerUI is built specifically for <strong>Google Chrome in Desktop Mode</strong>.
+              <strong>Important — Use Google Chrome in Desktop Mode:</strong> TrackerUI uses the Chromium <strong>File System Access API</strong> (<code>window.showDirectoryPicker</code>) to read and write <code>.xlsx</code> workbooks and team JSON files directly in your local, OneDrive, or SharePoint folders. Opening the app in a non-Chromium browser or mobile viewport triggers a compatibility reminder that TrackerUI is built specifically for <strong>Google Chrome in Desktop Mode</strong>.
             </div>
             <ol class="manual-list">
               <li>Open TrackerUI in <strong>Desktop Google Chrome</strong>.</li>
-              <li>Click the blue <strong><code>Select Agent Folder</code></strong> button in the top header bar.</li>
-              <li>Choose the folder containing your monthly <code>.xlsx</code> tracker workbooks (for example, <code>Agent_Trackers\</code>) and grant Chrome read/write permission when prompted.</li>
-              <li>TrackerUI remembers directory handles per profile tab in <code>IndexedDB</code> so future sessions reconnect automatically (when <strong><code>Auto-Reconnect Folders on Startup</code></strong> is enabled) or with 1 click.</li>
+              <li>Click <strong><code>Select Agent Folder</code></strong> in the top header bar (or open <strong><code>⚙️ Setup ▾</code> → <code>Auto-Scaffold Team Root Folder...</code></strong> when initializing a shared team folder).</li>
+              <li>Choose your agent tracker directory (e.g., <code>Trackers\Agents\Jane Doe\</code>) and grant Chrome read/write permission when prompted.</li>
+              <li><strong>First-Connect Agent Name Prompt:</strong> If no identity is stored yet, TrackerUI prompts for your <strong>Agent Name</strong>, generates an immutable <strong>Agent UUIDv4</strong>, and persists it into the workbook's hidden <code>TrackerConfig</code> sheet and <code>_State/</code>.</li>
+              <li>Directory handles persist per profile tab in <code>IndexedDB</code> so future sessions reconnect automatically (when <strong><code>Auto-Reconnect Folders on Startup</code></strong> is enabled) or with 1 click.</li>
             </ol>
           </article>
 
@@ -1945,7 +1946,7 @@
             <p>TrackerUI separates top-level <strong>Workbooks</strong> from in-workbook <strong>Sheets</strong> so the hierarchy stays clear while maximizing vertical table room:</p>
             <figure class="manual-figure">
               <img src="assets/images/manual/01-main-workspace-overview.png" alt="Main Workspace Overview" class="manual-screenshot" loading="lazy">
-              <figcaption>Main Workspace Overview (v1.19.2) — Workbooks Bar, Sheets Bar, Daily Requests Table &amp; Bottom Editor Dock</figcaption>
+              <figcaption>Main Workspace Overview (<span data-app-version>v1.25.2</span>) — Workbooks Bar, Sheets Bar, Daily Requests Table &amp; Bottom Editor Dock</figcaption>
             </figure>
             <div class="manual-table-wrap">
               <table class="manual-ref-table">
@@ -1953,12 +1954,12 @@
                   <tr><th>Workspace Zone</th><th>Location</th><th>Where to Click &amp; Purpose</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td><strong>1. Top Header Bar</strong></td><td>Top of window</td><td>Switch monthly <code>.xlsx</code> files in <strong><code>Workbook</code></strong>, click <strong><code>Select Agent Folder</code></strong>, launch <strong><code>Rollover / Sync</code></strong>, switch <strong><code>Light / Auto / Dark</code></strong> theme, open <strong><code>Manual</code></strong>, or open <strong><code>⚙️ Tools &amp; Setup ▾</code></strong>.</td></tr>
-                  <tr><td><strong>2. <code>Workbooks</code> Bar</strong></td><td>Level 1 Bar</td><td>Switch between separate department tracker profiles (e.g., <strong><code>Bidder Support</code></strong> vs. <strong><code>Vendor Operations</code></strong>). Click <strong><code>+ Tracker Tab</code></strong> on the right to add another department tracker.</td></tr>
+                  <tr><td><strong>1. Top Header Bar</strong></td><td>Top of window</td><td>Switch monthly <code>.xlsx</code> files in <strong><code>Workbook</code></strong>, click <strong><code>Select Agent Folder</code></strong>, launch <strong><code>Rollover / Sync</code></strong>, open <strong><code>Shared Queue</code></strong> (with live unread badge), open <strong><code>Manual</code></strong>, or open <strong><code>🛠️ Tools ▾</code></strong> and <strong><code>⚙️ Setup ▾</code></strong>.</td></tr>
+                  <tr><td><strong>2. <code>Workbooks</code> Bar</strong></td><td>Level 1 Bar</td><td>Switch between separate department tracker profiles (e.g., <strong><code>Daily Tracker</code></strong> vs. <strong><code>Vendor Operations</code></strong>). Click <strong><code>+ Tracker Tab</code></strong> on the right to add another department tracker.</td></tr>
                   <tr><td><strong>3. <code>Sheets</code> Bar</strong></td><td>Level 2 Bar</td><td>Switches between views <em>inside</em> the active workbook: <strong><code>Daily Requests</code></strong> and open <strong><code>Scratch Sheets</code></strong>. Click <strong><code>Scratch Sheets ▾</code></strong> on the right to open or create scratch sheets.</td></tr>
-                  <tr><td><strong>4. Controls &amp; Search</strong></td><td>Above main table</td><td>Click <strong><code>+ New Request</code></strong>, paste copied rows via <strong><code>📥 Paste Row(s)</code></strong>, step dates with <strong><code>◀</code> / <code>▶</code></strong> around <strong><code>Day Tab</code></strong>, toggle <strong><code>Scope</code></strong>, or type in the <strong>Global Search Box</strong>.</td></tr>
-                  <tr><td><strong>5. Quick Date Pill Strip</strong></td><td>Below Controls <em>(Ultrawide &gt; 1920×1080)</em></td><td>Click any <code>MM-DD-YYYY</code> pill ordered oldest left → newest right. On <strong>1920×1080 and smaller screens</strong>, this strip hides automatically (use <code>◀</code> / <code>▶</code> or the <code>Day Tab</code> menu) and vertical spacing compacts to maximize visible table rows.</td></tr>
-                  <tr><td><strong>6. Bottom Editor Dock</strong></td><td>Pinned above Status Bar</td><td>Single-click any table row to load it here for instant editing. Click <strong><code>▾ Collapse</code></strong> (or the dock header bar) to fold or expand the dock.</td></tr>
+                  <tr><td><strong>4. Controls &amp; Switches</strong></td><td>Above main table</td><td>Click <strong><code>+ New Request</code></strong>, paste copied rows via <strong><code>📥 Paste Row(s)</code></strong>, step dates with <strong><code>◀</code> / <code>▶</code></strong> around <strong><code>Day Tab</code></strong>, switch <strong><code>Scope</code></strong>, toggle <strong><code>Hide Completed</code></strong>, <strong><code>Hide ID</code></strong>, <strong><code>Newest First</code></strong>, or <strong><code>🚩 Flagged</code></strong>, or type in <strong>Global Search</strong>.</td></tr>
+                  <tr><td><strong>5. Quick Date Pill Strip</strong></td><td>Below Controls <em>(Ultrawide &gt; 1920×1080)</em></td><td>Click any <code>MM-DD-YYYY</code> pill ordered oldest left → newest right. On <strong>1920×1080 and smaller screens</strong>, this strip hides automatically (use <code>◀</code> / <code>▶</code> or the <code>Day Tab</code> menu) to maximize visible table rows.</td></tr>
+                  <tr><td><strong>6. Bottom Editor Dock</strong></td><td>Pinned above Status Bar</td><td>Single-click any table row to edit instantly, or log new requests with auto-saved drafts (<code>● Draft Saved</code>), <code>🚩 Flag</code>, <code>📤 Send to Queue</code>, and lockable 12-column form layout. Click <strong><code>▾ Collapse</code></strong> to fold.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1966,95 +1967,94 @@
 
           <!-- Section 3 -->
           <article id="manual-sec-3" class="manual-section">
-            <h4>3. Connecting Folders, Dual-Write Mirroring, Multi-Tab Locking &amp; Fail-Safe Saves</h4>
+            <h4>3. Connecting Folders, Lock-Free JSON Mirroring, Multi-Tab Locking &amp; Fail-Safe Saves</h4>
             <figure class="manual-figure">
               <img src="assets/images/manual/15-multi-tab-standby-and-fail-safe-banners.png" alt="Multi-Tab Standby Lock Banner and Fail-Safe Recovery Status Bar" class="manual-screenshot" loading="lazy">
-              <figcaption>Multi-Tab Standby Mode Banner (top) &amp; Fail-Safe Primary Save / Mirror Retry Controls (bottom-left)</figcaption>
+              <figcaption>Multi-Tab Standby Mode Banner (top) &amp; Fail-Safe Primary Save Recovery Control (bottom-left)</figcaption>
             </figure>
             <ul class="manual-list">
-              <li><strong>Automatic File Filtering:</strong> Ignores Excel lock files (<code>~$*</code>) and mirror copies (<code>*(VIEW ONLY).xlsx</code>) so you only edit working files.</li>
-              <li><strong>Dual-Write Supervisor Mirroring:</strong> Every save writes your primary <code>.xlsx</code> file first inside an async save mutex, then writes an identical <code>&lt;Workbook Name&gt; (VIEW ONLY).xlsx</code> copy to your <strong>Supervisor Folder</strong>.</li>
-              <li><strong>Non-Blocking Mirror Auto-Retry:</strong> If a supervisor has the <code>(VIEW ONLY)</code> file open in Excel, your primary save still succeeds immediately! TrackerUI runs a <strong>15-second background auto-retry countdown</strong> and surfaces <strong><code>Retry Mirror Sync</code></strong> on the status bar.</li>
-              <li><strong>Fail-Safe Primary Save Cache (<code>💾 Retry Primary Save</code>):</strong> If Desktop Excel locks your working <code>.xlsx</code> file during a save, TrackerUI stages the serialized buffer in <code>IndexedDB</code> so zero edits are lost. Close Excel and click <strong><code>💾 Retry Primary Save</code></strong> on the bottom-left status bar.</li>
-              <li><strong>Multi-Tab Session Standby Lock:</strong> Opening TrackerUI in a second tab puts the duplicate tab into <strong>Read-Only Standby Mode</strong> (pausing background auto-saves) to prevent concurrent file race conditions. Click <strong><code>⚡ Take Over Active Session Here</code></strong> to claim ownership and reload latest data from disk.</li>
+              <li><strong>Automatic File Filtering:</strong> Ignores temporary Excel lock files (<code>~$*</code>), legacy <code>*(VIEW ONLY).xlsx</code> files, and <code>_Backups/</code> snapshots so you only open working <code>.xlsx</code> files.</li>
+              <li><strong>Lock-Free <code>_ViewOnly_JSON/</code> Mirroring:</strong> Every save writes your primary <code>.xlsx</code> file inside an async save mutex and emits <code>_ViewOnly_JSON/mirror_&lt;ownerUuid&gt;__&lt;workbookSlug&gt;.json</code> (<code>trackerui.mirror.v1</code>) containing deduplicated records, uniform <code>[MM-DD-YYYY hh:mm AM/PM]</code> notes, <code>timeline[].isOverdue</code>, and timestamped <code>flagged</code> states for <strong>LedgerUI</strong>—with zero Excel file-lock collisions.</li>
+              <li><strong>Foreign Workbook Owner Identity Preservation (<code>TrackerConfig</code>-First):</strong> Owner identity resolves from the hidden <code>TrackerConfig</code> sheet first, then <code>Agents/&lt;Name&gt;/</code> folder path, and filename prefix only as a last resort. Viewing a teammate's workbook displays <code>Viewing &lt;Owner&gt;'s Workbook</code> and never overwrites their identity or JSON mirror UUID.</li>
+              <li><strong>Fail-Safe Primary Save Cache (<code>💾 Retry Primary Save</code>):</strong> If Desktop Excel locks your working <code>.xlsx</code> file during a save, TrackerUI stages the serialized buffer in <code>IndexedDB</code> so zero edits are lost (while still updating <code>_ViewOnly_JSON/</code>). Close Excel and click <strong><code>💾 Retry Primary Save</code></strong> on the bottom-left status bar.</li>
+              <li><strong>Multi-Tab Session Standby Lock:</strong> Opening TrackerUI in a second browser tab puts the duplicate tab into <strong>Read-Only Standby Mode</strong> to prevent concurrent file race conditions. Click <strong><code>⚡ Take Over Active Session Here</code></strong> to claim ownership and reload fresh data from disk.</li>
             </ul>
           </article>
 
           <!-- Section 4 -->
           <article id="manual-sec-4" class="manual-section">
-            <h4>4. The Tools &amp; Setup Menu (<code>⚙️ Tools &amp; Setup ▾</code>)</h4>
-            <p>Click <strong><code>⚙️ Tools &amp; Setup ▾</code></strong> in the top-right header to configure appearance, folders, schemas, and daily tabs:</p>
-            <figure class="manual-figure">
-              <img src="assets/images/manual/02-tools-and-setup-menu.png" alt="Tools and Setup Popover Menu" class="manual-screenshot" loading="lazy">
-              <figcaption>Tools &amp; Setup Menu — Appearance, Directories &amp; Live Paths, Workbook Schema &amp; Day Tab Actions</figcaption>
-            </figure>
+            <h4>4. The Split Header Menus (<code>🛠️ Tools ▾</code> &amp; <code>⚙️ Setup ▾</code>)</h4>
+            <p>The top-right header divides everyday operations into <strong><code>🛠️ Tools ▾</code></strong> and configuration/appearance into <strong><code>⚙️ Setup ▾</code></strong>:</p>
             <ul class="manual-list">
-              <li><strong>Appearance &amp; Display:</strong> Toggle <code>Light</code> / <code>Auto</code> / <code>Dark</code> mode and scale application text size between <strong>85% and 125%</strong> using <code>A−</code>, the slider, or <code>A+</code>.</li>
-              <li><strong>Directories &amp; Mirroring:</strong> Configure your <strong>Tracker Workbooks Folder</strong>, <strong>Supervisor Folder</strong>, and <strong>Templates Folder</strong>, open the <strong>View-Only Mirror Inspector</strong>, launch <strong>Supervisor Multi-Workbook Rollup</strong>, or toggle mirror writes / startup auto-reconnect.</li>
-              <li><strong>Workbook &amp; Schema:</strong> Create a new monthly <code>.xlsx</code> workbook, non-destructively repair schemas, open <strong>Configure Column Mapping</strong>, add/rename Department Tracker Tabs, or create a new Scratch Sheet (with 1-click Title Tracking starter layout).</li>
-              <li><strong>Active Day Tab Management:</strong> Create a new <code>MM-DD-YYYY</code> tab (blank or rolled over), roll over strictly from the previous sheet, or rename/delete the current daily tab (reference sheets remain protected and date tabs stay sorted chronologically left-to-right).</li>
-              <li><strong>Row Management, Config &amp; Cache:</strong> Toggle Batch Delete Mode, export/import portable <code>.json</code> workspace configurations, open this User Manual, or refresh the PWA cache.</li>
+              <li><strong><code>🛠️ Tools ▾</code> — Active Day Tab Management &amp; Workspace Actions:</strong> Create a <strong><code>New Day Tab (Blank or Rollover)...</code></strong>, run <strong><code>Rollover from Previous Sheet...</code></strong>, <strong><code>Rename</code></strong> or <strong><code>Delete Current Day Tab...</code></strong> (reference sheets stay protected), open <strong><code>Shared Request Queue...</code></strong>, <strong><code>Create New Scratch Sheet...</code></strong>, <strong><code>Export Current View (.csv)</code></strong>, or toggle <strong><code>Batch Delete Requests Mode</code></strong>.</li>
+              <li><strong><code>⚙️ Setup ▾</code> → Appearance &amp; Display:</strong> Switch <code>Light</code> / <code>Auto</code> / <code>Dark</code> mode, pick from <strong>6 Color Themes</strong> (<code>Slate Navy</code>, <code>Midnight Contrast</code>, <code>Graphite Neutral</code>, <code>Arctic Nord</code>, <code>Warm Espresso</code>, <code>Deep Forest</code>), choose <strong>8 Accent Color swatches</strong> or any custom hex color (<code>🎨</code>), scale <strong>Text Size</strong> (<strong>85%–125%</strong>), or click <strong><code>Reset Table Column Widths</code></strong>.</li>
+              <li><strong><code>⚙️ Setup ▾</code> → Request Editor:</strong> Enable <strong><code>Keep Request Fields on Enter Save</code></strong> so pressing <code>Enter</code> while creating a new request saves it to the workbook without clearing the form fields (click <code>＋ Clear / New</code> when ready to clear).</li>
+              <li><strong><code>⚙️ Setup ▾</code> → Agent Identity &amp; Directories:</strong> Open <strong><code>Set Agent Name &amp; Identity...</code></strong>, link <strong>Tracker Workbooks</strong> / <strong>Templates</strong> / <strong>Team Root</strong> folders, run <strong><code>Auto-Scaffold Team Root Folder...</code></strong>, and toggle <strong><code>Write JSON Mirror (_ViewOnly_JSON/)</code></strong> or <strong><code>Auto-Reconnect Folders on Startup</code></strong>.</li>
+              <li><strong><code>⚙️ Setup ▾</code> → Workbook, Schema, Backups &amp; Recovery:</strong> Create a new monthly workbook, open <strong><code>Workbook Backups &amp; Restore...</code></strong> (<code>_Backups/</code>), open <strong><code>Configure Column Mapping...</code></strong>, repair schemas, add/rename Tracker Tabs, run <strong><code>Restore Settings from _State/...</code></strong>, export/import portable <code>.json</code> configs, or click <strong><code>Check for Updates &amp; Clear Cache</code></strong>.</li>
             </ul>
           </article>
 
           <!-- Section 5 -->
           <article id="manual-sec-5" class="manual-section">
-            <h4>5. Daily Request Management, Row Numbers, Split-Pill Copy &amp; Status Highlights</h4>
+            <h4>5. Daily Request Management, Toolbar Switches, Flagging, Row Highlights &amp; Resizable Columns</h4>
             <figure class="manual-figure">
               <img src="assets/images/manual/11-overdue-and-waiting-highlights.png" alt="Overdue Red and Waiting Purple Row Highlights, Row Numbers, and Split-Pill Copy Buttons" class="manual-screenshot" loading="lazy">
               <figcaption>Daily Requests Table — Left-Hand Row Numbers (#), Integrated Split-Pill Copy Buttons, Overdue (Red) &amp; Waiting / On Hold (Purple) Rows</figcaption>
             </figure>
             <ul class="manual-list">
-              <li><strong>Left-Hand Row Numbers (<code>#</code>):</strong> Sequential Excel-style index numbers appear down the left edge (hovering shows the exact Excel sheet &amp; row number).</li>
-              <li><strong>Urgency Color Highlights:</strong> <strong><code>Overdue</code></strong> rows highlight with both a <strong>red outline and red background tint</strong>, while <strong><code>Waiting</code></strong>, <strong><code>Waiting on Buyer</code></strong>, and <strong><code>On Hold</code></strong> rows highlight with a <strong>purple outline and purple background tint</strong>.</li>
-              <li><strong>Integrated Split-Pill Copy Buttons:</strong> On <strong>Subject</strong>, <strong>Ticket #</strong>, <strong>Master #</strong>, <strong>Bidder #</strong>, <strong>Yard #</strong>, and individual <strong>Lot #</strong> tokens, click the left text to filter by Like-Item, or hover and click the right copy icon inside the same pill to copy directly to your clipboard.</li>
-              <li><strong>Create / Edit Requests:</strong> Click <strong><code>+ New Request</code></strong> (or single-click any row to load into the Bottom Editor Dock; click <strong><code>Edit</code></strong> / <strong><code>Popup Editor</code></strong> for a dialog).</li>
-              <li><strong>Auto-Fill &amp; Immutable UUIDv4 (<code>Col K</code>):</strong> Typing a known <strong>Broker Name</strong> fills <strong>Master #</strong> and <strong>Bidder #</strong> (and typing a Master # reverse-fills Broker). Every row gets an immutable 36-character UUIDv4 in hidden Column K and timestamp support via <strong><code>+ Insert Timestamp</code></strong>.</li>
+              <li><strong>4 Persistent Toolbar Switches:</strong> Toggle <strong><code>Hide Completed</code></strong> (green active pill), <strong><code>Hide ID</code></strong> (collapses UUID rows; visible UUID chips include an inline 1-click copy icon), <strong><code>Newest First</code></strong> (green active pill placing newest tabs &amp; rows at the top), and <strong><code>🚩 Flagged</code></strong> (<code>🚩 Flagged Only</code> filter synced with <strong>LedgerUI</strong>).</li>
+              <li><strong>Resizable Columns &amp; Wrapped Master/Bidder Tokens:</strong> Drag any column header's right border (<code>48px–680px</code>) to resize or double-click to reset. Multiple Master/Bidder numbers wrap cleanly as individual clickable token chips beneath <code>M:</code> and <code>B:</code>, and <strong>Last Accessed</strong> time sits beneath each Status badge.</li>
+              <li><strong>Row Color Highlights:</strong> <strong><code>Overdue</code></strong> rows highlight in <strong>red</strong>, <strong><code>Waiting</code> / <code>Waiting on Buyer</code> / <code>On Hold</code></strong> rows highlight in <strong>purple</strong>, and <strong><code>Complete</code></strong> rows highlight in <strong>green</strong>.</li>
+              <li><strong>1-Click Bidirectional Flagging (<code>🚩</code>) &amp; Coordinator Pills:</strong> Click <strong><code>🚩</code></strong> on any row (or in the Bottom Dock, Popup Modal, or Ticket Details) to flag or unflag a request—stamped with <code>flagUpdatedAt</code> tombstones so newest changes win across <strong>TrackerUI</strong> and <strong>LedgerUI</strong>. Coordinator <strong>tags (<code>🏷️</code>)</strong> and <strong>status overrides (<code>📌 Coord: ...</code>)</strong> render inline on rows.</li>
+              <li><strong>Paired <code>Broker ↔ Master #</code> Auto-Fill, <code>Yard #</code> Dropdown &amp; Uniform Timestamps:</strong> Typing a <strong>Broker Name</strong> fills its paired <strong>Master #</strong> (and vice versa) without overwriting <strong>Bidder #</strong> or <strong>Yard #</strong>; <strong>Yard #</strong> (<code>Col G</code>) offers a <code>Yard # — Yard Name</code> dropdown; and <strong><code>+ Insert Timestamp</code></strong> uses one uniform <strong><code>[MM-DD-YYYY hh:mm AM/PM]</code></strong> standard everywhere.</li>
             </ul>
           </article>
 
           <!-- Section 6 -->
           <article id="manual-sec-6" class="manual-section">
-            <h4>6. Time-Saving Editor Power Tools (<code>🎯 Grab Ticket</code>, <code>📥 Pull Prior</code>, <code>🔄 Sync Forward</code>)</h4>
+            <h4>6. Time-Saving Editor Power Tools (<code>🎯 Grab Ticket</code>, <code>📥 Pull Prior</code>, <code>🔄 Sync Forward</code>, Drafts &amp; <code>Enter</code> Save)</h4>
             <ul class="manual-list">
-              <li><strong><code>🎯 Grab Ticket</code> (Above Ticket Number input):</strong> Extracts bracketed hyphenated ticket IDs such as <code>[REQ-26-4418]</code> from the Subject field, normalizes them to uppercase, and merges them comma-delimited into Ticket Number without duplicates.</li>
-              <li><strong><code>📥 Pull Prior</code> (In Bottom Dock &amp; Popup Editor headers):</strong> Scans earlier <code>MM-DD-YYYY</code> tabs for the most recent matching request (by UUID, Ticket #, account/lot identity, or Subject) and fills only currently blank fields while comma-merging Ticket Numbers.</li>
-              <li><strong><code>🔄 Sync Forward</code> (In Bottom Dock &amp; Ticket Details):</strong> Propagates newly added information (Ticket #, Master #, Bidder #, or Lot #) forward onto rolled-over instances on newer daily tabs non-destructively after preview confirmation.</li>
+              <li><strong><code>🎯 Grab Ticket</code> (Above Ticket Number input):</strong> Extracts bracketed hyphenated ticket IDs such as <code>[REQ-26-4418]</code> from Subject, normalizes to uppercase, and merges comma-delimited into Ticket Number without duplicates.</li>
+              <li><strong><code>📥 Pull Prior</code> (Dock &amp; Popup Editor headers):</strong> Scans earlier <code>MM-DD-YYYY</code> tabs for the latest matching request and fills only currently blank fields while comma-merging Ticket Numbers.</li>
+              <li><strong><code>🔄 Sync Forward</code> (Dock &amp; Ticket Details):</strong> Propagates newly entered Ticket #, Master #, Bidder #, or Lot # values forward onto newer rolled-over daily tabs non-destructively after preview confirmation.</li>
+              <li><strong>Auto-Saved New Request Drafts (<code>● Draft Saved</code> / <code>📝 Resume Draft</code>):</strong> Unsaved New Request drafts persist automatically—if you click an existing row to edit it, click <strong><code>📝 Resume Draft</code></strong> in the dock header to return to your draft.</li>
+              <li><strong>Non-Clearing <code>Enter</code> Save &amp; <code>📤 Send to Queue</code>:</strong> Turn on <strong><code>Keep Request Fields on Enter Save</code></strong> in <code>⚙️ Setup ▾</code> to log back-to-back requests via <code>Enter</code> without clearing form inputs, or click <strong><code>📤 Send to Queue</code></strong> to publish a row to <code>_SharedQueue/</code>.</li>
             </ul>
           </article>
 
           <!-- Section 7 -->
           <article id="manual-sec-7" class="manual-section">
-            <h4>7. Multi-Department Trackers, Custom Schemas &amp; Lockable Form Layout</h4>
-            <p>Work across multiple departments with custom Excel column headers using dedicated workbook tabs and the adjustable 12-column form grid:</p>
+            <h4>7. Multi-Department Trackers, Full-Column Schema Manager &amp; Lockable Form Layout</h4>
+            <p>Work across multiple departments with custom Excel column headers using dedicated workbook tabs, the Full-Column Schema Manager, and the adjustable 12-column form grid:</p>
             <figure class="manual-figure">
               <img src="assets/images/manual/03-custom-department-and-layout-editor.png" alt="Custom Department Tracker and Unlocked Form Layout Editor" class="manual-screenshot" loading="lazy">
-              <figcaption>Custom Department Tracker (Vendor Operations) with Unlocked 12-Column Form Layout Controls</figcaption>
+              <figcaption>Custom Department Tracker with Unlocked 12-Column Form Layout Controls</figcaption>
             </figure>
             <ul class="manual-list">
               <li><strong>Department Workbooks:</strong> Click <strong><code>+ Tracker Tab</code></strong> on the right of the <strong><code>Workbooks</code></strong> bar. Each tab maintains its own folder handles, active workbook, and custom schema; double-click to rename.</li>
-              <li><strong>12-Column Form Customizer (<code>🔒 Layout</code> → <code>🔓 Lock Layout</code>):</strong> Unlock the form header to reorder field cards visually (<strong><code>◀</code> / <code>▶</code></strong>), adjust column spans (<strong><code>−</code> / <code>+</code></strong> from <code>2/12</code> to <code>12/12</code> or drag borders), and resize Notes textarea height (<strong><code>↕−</code> / <code>↕+</code></strong> from <code>1r</code> to <code>6r</code>), without altering Excel column positions.</li>
+              <li><strong>12-Column Form Customizer (<code>🔒 Layout</code> → <code>🔓 Lock Layout</code>):</strong> Unlock the form header to reorder field cards visually (<strong><code>◀</code> / <code>▶</code></strong>), adjust column spans (<strong><code>−</code> / <code>+</code></strong> from <code>2/12</code> to <code>12/12</code> or drag borders), and resize Notes textarea height (<strong><code>↕−</code> / <code>↕+</code></strong> from <code>1r</code> to <code>6r</code>) without altering Excel columns.</li>
             </ul>
             <figure class="manual-figure">
               <img src="assets/images/manual/04-column-mapping-modal.png" alt="Configure Column Mapping Modal" class="manual-screenshot" loading="lazy">
-              <figcaption>Configure Column Mapping Modal — Assign Semantic Roles &amp; Toggle Per-Column 📋 Copy Buttons</figcaption>
+              <figcaption>Full-Column Schema Manager — Visibility, Display Labels, Roles, Data Types, Dropdown Sources &amp; 📋 Copy Toggles</figcaption>
             </figure>
             <ul class="manual-list">
-              <li><strong>Per-Column Role &amp; Copy Checkboxes:</strong> Open <strong><code>⚙️ Tools &amp; Setup ▾</code> → <code>Configure Column Mapping...</code></strong> to assign semantic roles and check or uncheck <strong><code>📋 Copy</code></strong> on each detected Row-1 column chip.</li>
+              <li><strong>Full-Column Schema Manager (<code>⚙️ Setup ▾</code> → <code>Configure Column Mapping...</code>):</strong> Customize per-column <strong>Table</strong> and <strong>Editor</strong> visibility, <strong>Display Labels</strong>, <strong>Semantic Roles</strong> (<code>Primary Subject</code>, <code>Status</code>, <code>Notes</code>, <code>Ticket #</code>, <code>Requested Action</code>, <code>Secondary</code>), <strong>Data Types</strong>, <strong>Dropdown / Validation Sources</strong>, <strong>Searchable <code>&lt;datalist&gt;</code> vs. Strict <code>&lt;select&gt;</code></strong> controls, and <strong><code>📋 Copy</code></strong> split-pill toggles across both Standard and Custom Department trackers.</li>
             </ul>
           </article>
 
           <!-- Section 8 -->
           <article id="manual-sec-8" class="manual-section">
-            <h4>8. Ticket Details &amp; Multi-Day Aggregated Timeline</h4>
-            <p>Click <strong><code>Details</code></strong> in any row's Actions column (or click <strong><code>[+] Expand</code></strong> in Action Notes) to view the complete multi-day history of a request:</p>
+            <h4>8. Ticket Details, Multi-Day Timeline &amp; Coordinator Overlays</h4>
+            <p>Click <strong><code>Details</code></strong> in any row's Actions column (or click <strong><code>[+] Expand</code></strong> in Action Notes) to inspect the complete multi-day history and coordinator feedback for a request:</p>
             <figure class="manual-figure">
               <img src="assets/images/manual/05-ticket-details-and-timeline.png" alt="Ticket Details and Aggregated Timeline Modal" class="manual-screenshot" loading="lazy">
               <figcaption>Ticket Details &amp; Aggregated Notes Timeline — Split-Pill Copy, Parent Category &amp; Chronological Entries</figcaption>
             </figure>
             <ul class="manual-list">
-              <li><strong>Multi-Day Metadata &amp; Copy Pills:</strong> Shows Subject, Ticket #, Broker/Master/Bidder, Yard/Lots (with integrated copy buttons), and classified Parent Category.</li>
-              <li><strong>Chronological Daily Timeline &amp; Quick Notes:</strong> Displays every <code>MM-DD-YYYY</code> tab where the request appeared, lets you click <strong><code>Edit Row</code></strong> to jump to any day, and appends timestamped updates straight to the latest entry via <strong><code>＋ Add Timestamped Note</code></strong>.</li>
+              <li><strong>Metadata, Copyable UUID &amp; Quick Controls:</strong> Displays Subject, Ticket #, Broker/Master/Bidder, Yard/Lots (with split-pill copy buttons), 1-click copyable Tracking ID, Parent Category, <strong><code>🚩 Flag</code></strong> toggle, and <strong><code>📤 Send to Queue</code></strong>.</li>
+              <li><strong>Coordinator Overlay Banner (<code>LedgerUI</code> Sync):</strong> Highlights any coordinator <strong>Status Override (<code>📌 Coord: ...</code>)</strong>—with a 1-click <strong><code>✓ Apply</code></strong> button to adopt the status into your workbook—alongside coordinator <strong>Tags (<code>🏷️</code>)</strong> and synced notes.</li>
+              <li><strong>Chronological Daily Timeline &amp; Quick Notes:</strong> Lists every <code>MM-DD-YYYY</code> appearance with uniform <strong><code>[MM-DD-YYYY hh:mm AM/PM]</code></strong> timestamp chips, lets you click <strong><code>Edit Row</code></strong> on any day, and appends timestamped updates to the latest tab via <strong><code>＋ Add Timestamped Note</code></strong>.</li>
             </ul>
           </article>
 
@@ -2066,48 +2066,45 @@
               <figcaption>Light Mode Theme, 1-Click Like-Item Filtering Banner &amp; Floating Batch Action Bar</figcaption>
             </figure>
             <ul class="manual-list">
-              <li><strong>Automatic Global Search &amp; Sub-Column Sorting:</strong> Typing in Search automatically searches across <strong>all</strong> <code>MM-DD-YYYY</code> tabs and restores your Scope when cleared. Click <code>Master</code> vs. <code>Bidder</code> or <code>Yard</code> vs. <code>Lots</code> headers to sort by sub-field.</li>
-              <li><strong>1-Click Like-Item Filtering:</strong> Click any <strong>Tracking ID</strong>, <strong>Ticket #</strong>, <strong>Broker</strong>, <strong>Master #</strong>, <strong>Bidder #</strong>, <strong>Action</strong>, <strong>Yard #</strong>, <strong>Lot #</strong>, or <strong>Status</strong> pill to isolate matching rows across all tabs.</li>
-              <li><strong>Floating Batch Status &amp; Manual Row Copy/Paste Bar:</strong> Check row checkboxes to reveal the bottom Batch Bar—update statuses in bulk or delete rows cleanly.</li>
+              <li><strong>Automatic Global Search &amp; Sub-Column Sorting:</strong> Typing in Search automatically searches across <strong>all</strong> <code>MM-DD-YYYY</code> tabs (including <code>flagged</code> state, coordinator tags, and overlay notes) and restores your Scope when cleared. Click <code>Master</code> vs. <code>Bidder</code>, <code>Yard</code> vs. <code>Lots</code>, or <code>Accessed</code> vs. <code>ID</code> headers to sort by sub-field.</li>
+              <li><strong>1-Click Like-Item Filtering &amp; Floating Batch Bar:</strong> Click any Tracking ID, Ticket #, Broker, Master #, Bidder #, Action, Yard #, Lot #, or Status pill to isolate matching rows. Tick row checkboxes to bulk-update statuses or batch-delete rows (with automatic <code>pre-delete</code> backup protection).</li>
             </ul>
             <figure class="manual-figure">
               <img src="assets/images/manual/12-manual-row-copy-and-paste-across-tabs.png" alt="Manual Row Copy and Paste Across Daily Tabs" class="manual-screenshot" loading="lazy">
               <figcaption>Manual Row Copy &amp; Paste — Use 📋 Copy Row(s) + 📥 Paste Row(s) or 📅 Copy to Next Day / Tab...</figcaption>
             </figure>
             <ul class="manual-list">
-              <li><strong>Two-Step Copy &amp; Paste Across Tabs:</strong> Check 1+ rows → click <strong><code>📋 Copy Row(s)</code></strong> (or <code>Ctrl+C</code>) → switch to any target daily tab → click <strong><code>📥 Paste Row(s) (N)</code></strong> in Controls (or <code>Ctrl+V</code>) while preserving UUIDv4 Tracking IDs.</li>
-              <li><strong>1-Step Copy to Next Day / Tab:</strong> Click <strong><code>📅 Copy to Next Day / Tab...</code></strong> to push selected rows directly to tomorrow's or any chosen <code>MM-DD-YYYY</code> sheet (creating the tab from <code>template</code> if needed—ideal for custom workbooks without Status columns).</li>
+              <li><strong>Manual Copy &amp; Paste Across Tabs:</strong> Check 1+ rows → click <strong><code>📅 Copy to Next Day / Tab...</code></strong> (auto-creates target <code>MM-DD-YYYY</code> tab if needed), or click <strong><code>📋 Copy Row(s)</code></strong> (<code>Ctrl+C</code>) and <strong><code>📥 Paste Row(s) (N)</code></strong> (<code>Ctrl+V</code>) while preserving UUIDv4 Tracking IDs.</li>
             </ul>
           </article>
 
           <!-- Section 10 -->
           <article id="manual-sec-10" class="manual-section">
-            <h4>10. Smart Daily Rollover, Overdue Aging &amp; Carryover Engine</h4>
-            <p>Click <strong><code>Rollover / Sync</code></strong> in the top header bar to carry unfinished requests forward into today's or tomorrow's <code>MM-DD-YYYY</code> tab:</p>
+            <h4>10. Smart Daily &amp; Cross-Workbook Rollover, Overdue Aging &amp; Carryover Engine</h4>
+            <p>Click <strong><code>Rollover / Sync</code></strong> in the top header bar to carry unfinished requests forward into today's tab—or across monthly <code>.xlsx</code> workbooks:</p>
             <figure class="manual-figure">
               <img src="assets/images/manual/06-smart-rollover-modal.png" alt="Smart Rollover Modal" class="manual-screenshot" loading="lazy">
               <figcaption>Smart Rollover / Sync Modal — All Prior Sheets Scan, Overdue Aging (Red) &amp; Waiting / On Hold (Purple) Preview Cards</figcaption>
             </figure>
             <ul class="manual-list">
-              <li><strong>Target Date Presets &amp; Source Scope:</strong> Choose <strong><code>Today</code></strong> or <strong><code>Tomorrow</code></strong> (cloned automatically from <code>template</code> if missing) and toggle <strong><code>Previous Sheet Only</code></strong> vs. <strong><code>All Prior Sheets</code></strong>.</li>
-              <li><strong>Waiting / On Hold Preservation &amp; Smart Overdue Aging:</strong> Active items marked <strong><code>Waiting</code></strong>, <strong><code>Waiting on Buyer</code></strong>, or <strong><code>On Hold</code></strong> remain explicitly preserved in <strong>purple cards</strong>. Any unfinished active request <strong>&gt; 5 days old</strong> or <strong>carried over 7+ times</strong> automatically upgrades to <strong><code>Overdue</code></strong> with a red outline card and aging summary.</li>
-              <li><strong>Idempotent Sync &amp; Superseded Overrides:</strong> Consolidates chronological notes without creating duplicate rows on existing tabs and allows optionally reopening items previously completed on later sheets.</li>
+              <li><strong>Target Date Presets &amp; Cross-Workbook Prior-Month Rollover:</strong> Pick <strong><code>Today</code></strong>, <strong><code>Tomorrow</code></strong>, or <strong><code>Latest Tab</code></strong>, and optionally select last month's file in <strong><code>Source Tracker Workbook</code></strong> to carry unfinished requests into a new monthly workbook read-only (preserving UUIDv4 keys, chronological notes, and custom column mappings without mutating the prior <code>.xlsx</code>).</li>
+              <li><strong>Waiting / On Hold Preservation &amp; Smart Overdue Aging:</strong> Active items marked <strong><code>Waiting</code></strong>, <strong><code>Waiting on Buyer</code></strong>, or <strong><code>On Hold</code></strong> remain preserved in <strong>purple cards</strong>. Unfinished active requests <strong>&gt; 5 days old</strong> or <strong>carried over 7+ times</strong> automatically promote to <strong><code>Overdue</code></strong> with a red outline card and aging summary.</li>
+              <li><strong>Pre-Rollover Backup &amp; Idempotent Merge:</strong> Captures an automatic <code>pre-rollover</code> backup in <code>_Backups/</code>, merges chronological notes without duplicating existing target rows, and lets you optionally reopen items completed on later sheets.</li>
             </ul>
           </article>
 
           <!-- Section 11 -->
           <article id="manual-sec-11" class="manual-section">
-            <h4>11. Workbook Scratch Sheets (Cell Types, Fill Handle, Copy + <code>Enter</code> &amp; <code>Auto-Filter Lists</code>)</h4>
+            <h4>11. Workbook Scratch Sheets (Formatting, Cell Types, Fill Handle, Copy + <code>Enter</code> &amp; <code>Auto-Filter Lists</code>)</h4>
             <p>Open or create custom worksheets (such as <code>Title Tracking</code> or <code>Lot Audit</code>) from the <strong><code>Scratch Sheets ▾</code></strong> menu on the right side of the <code>Sheets</code> bar:</p>
             <figure class="manual-figure">
               <img src="assets/images/manual/07-scratch-sheet-and-context-menu.png" alt="Scratch Sheet and Right-Click Context Menu" class="manual-screenshot" loading="lazy">
-              <figcaption>Scratch Sheet Editor — Type Selector, Excel Default Fill Swatches, Striped Rows &amp; Right-Click Context Menu</figcaption>
+              <figcaption>Scratch Sheet Editor — Text Formatting, Type Selector, Excel Fill Swatches, Striped Rows &amp; Context Menu</figcaption>
             </figure>
             <ul class="manual-list">
-              <li><strong>Copy + <code>Enter</code> Paste &amp; Excel HTML Clipboard:</strong> Press <code>Ctrl+C</code> on a cell or range, move to a destination cell, and press <strong><code>Enter</code></strong> to paste and clear the marquee (or press <code>Ctrl+V</code> to keep the marquee active for repeated pasting). Both internal and Excel clipboard transfers preserve fill colors, bold headers, borders, and shifted relative formulas, and paste cleanly into Outlook/Gmail.</li>
-              <li><strong>Cell Data Types (<code>Type:</code>) &amp; Corner Fill Handle Auto-Increment:</strong> Drag the blue corner square at the bottom-right of your selection (or double-click it to fill down alongside adjacent columns) to copy or extrapolate series. <strong>Dates</strong> and <strong>Numbers (&lt;= 10 digits)</strong> auto-increment (<code>+1 day</code> / <code>+1</code> or by multi-cell step delta; hold <strong><code>Ctrl</code></strong> to copy only). Use <strong><code>Type: Text (@)</code></strong> to lock tracking numbers or Lot IDs as exact non-incrementing strings.</li>
-              <li><strong>1-Click <code>Auto-Filter Lists</code> Modal (Red / Yellow / Green Title Tracking):</strong> Split source tables (e.g., <code>Lot #</code>, <code>Buyer #</code>, <code>LLY Date</code>, <code>Tracking #</code>) into color-coded <strong>Red</strong> (Missing Tracking), <strong>Yellow</strong> (<code>"Duplicate"</code>), and <strong>Green</strong> (Occupied Tracking) side lists powered by live <code>=FILTER</code> array formulas.</li>
-              <li><strong>Fill Colors, Striped Rows &amp; <code>Data to Columns</code>:</strong> Apply Excel-native swatches via <strong><code>Fill ▾</code></strong> or the right-click menu, toggle visual-only <strong><code>Striped rows</code></strong>, and split delimited text across columns via <strong><code>Data to Columns</code></strong>.</li>
+              <li><strong>Text Formatting (<code>B</code> / <code>I</code> / <code>U</code> / Align) &amp; Copy + <code>Enter</code> Paste:</strong> Apply <strong>Bold (<code>Ctrl+B</code>)</strong>, <strong>Italic (<code>Ctrl+I</code>)</strong>, <strong>Underline (<code>Ctrl+U</code>)</strong>, <strong>Left / Center / Right Alignment</strong>, or <strong>Clear Text Formatting / Row 1 Unbold</strong>. Press <code>Ctrl+C</code> then <strong><code>Enter</code></strong> to paste and clear the marquee (or <code>Ctrl+V</code> for repeated pastes), preserving fills, text styles, borders, HTML email tables, and shifted relative formulas.</li>
+              <li><strong>Cell Data Types (<code>Type:</code>) &amp; Corner Fill Handle Auto-Increment:</strong> Drag or double-click the bottom-right blue corner square to extrapolate <strong>Dates</strong> (<code>+1 day</code>) and <strong>Numbers (&lt;= 10 digits)</strong> (hold <strong><code>Ctrl</code></strong> to copy only). Use <strong><code>Type: Text (@)</code></strong> to lock carrier tracking numbers or Lot IDs as exact non-incrementing strings.</li>
+              <li><strong>1-Click <code>Auto-Filter Lists</code>, Fill Swatches &amp; <code>Data to Columns</code>:</strong> Generate live <code>=FILTER</code> <strong>Red</strong> (Missing), <strong>Yellow</strong> (<code>"Duplicate"</code>), and <strong>Green</strong> (Available) side lists, apply Excel fill swatches via <strong><code>Fill ▾</code></strong>, toggle app-only <strong><code>Striped rows</code></strong>, and split delimited text via <strong><code>Data to Columns</code></strong>.</li>
             </ul>
             <figure class="manual-figure">
               <img src="assets/images/manual/13-scratch-auto-filter-lists-modal.png" alt="Auto-Filter Side Lists Builder Modal" class="manual-screenshot" loading="lazy">
@@ -2140,7 +2137,7 @@
                   <tr><td><strong><code>=SORT</code></strong></td><td><code>=SORT(array, [sort_index], [sort_order])</code></td><td>Sorts a range or <code>=FILTER</code> output by column <code>sort_index</code> (1-based) and <code>sort_order</code> (<code>1</code> asc, <code>-1</code> desc) for Dates, Numbers, and text.</td></tr>
                   <tr><td><strong><code>=IF</code> / <code>AND</code> / <code>OR</code> / <code>NOT</code></strong></td><td><code>=IF(cond, tVal, [fVal])</code></td><td>Conditional logic with array range broadcasting on <code>=IF</code> and <code>=NOT</code>; multi-argument boolean checks on <code>=AND</code> / <code>=OR</code>.</td></tr>
                   <tr><td><strong><code>=ISBLANK</code> / <code>ISEMPTY</code> / <code>ISNUMBER</code> / <code>ISTEXT</code></strong></td><td><code>=ISBLANK(value)</code></td><td>Returns <code>TRUE</code>/<code>FALSE</code> for blank, numeric, or non-empty text cells (supports range array broadcasting).</td></tr>
-                  <tr><td><strong><code>=COUNTIF</code></strong></td><td><code>=COUNTIF(range, criteria)</code></td><td>Counts exact matches (<code>"Duplicate"</code>), operators (<code>"&gt;100"</code>, <code>"&lt;&gt;Duplicate"</code>), or wildcards (<code>"*TX*"</code>, <code>"B-?????"</code>).</td></tr>
+                  <tr><td><strong><code>=COUNTIF</code></strong></td><td><code>=COUNTIF(range, criteria)</code></td><td>Counts exact matches (<code>"Duplicate"</code>), operators (<code>"&gt;100"</code>, <code>"&lt;&gt;Duplicate"</code>, <code>"="</code>, <code>"&lt;&gt;"</code>), or wildcards (<code>"*TX*"</code>, <code>"B-?????"</code>).</td></tr>
                   <tr><td><strong><code>=COUNTA</code> / <code>COUNTBLANK</code></strong></td><td><code>=COUNTA(r1, ...)</code> / <code>=COUNTBLANK(r)</code></td><td>Counts non-empty or blank cells across ranges and spilled outputs.</td></tr>
                   <tr><td><strong><code>=SUM</code> / <code>AVERAGE</code> / <code>MIN</code> / <code>MAX</code></strong></td><td><code>=SUM(r1, ...)</code></td><td>Numeric aggregation across cells/ranges (<code>AVERAGE</code> returns <code>#DIV/0!</code> if 0 numbers).</td></tr>
                   <tr><td><strong>Text: <code>TRIM</code>, <code>UPPER</code>, <code>LOWER</code>, <code>LEN</code>, <code>LEFT</code>, <code>RIGHT</code>, <code>MID</code>, <code>SEARCH</code>, <code>FIND</code></strong></td><td><code>=LEFT(txt, n)</code> / <code>=MID(txt, start, len)</code></td><td>String cleanup, extraction, and 1-based position lookup (<code>SEARCH</code> case-insensitive, <code>FIND</code> case-sensitive). All text functions broadcast over arrays.</td></tr>
@@ -2155,7 +2152,7 @@
                   <tr><th>Operators &amp; Reference Syntax</th><th>Example Pattern</th><th>How It Works</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td><strong>Operators</strong></td><td><code>=</code>, <code>&lt;&gt;</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>&amp;</code></td><td>Comparison, arithmetic, and string concatenation (<code>A2 &amp; " - " &amp; B2</code>) with matrix broadcasting.</td></tr>
+                  <tr><td><strong>Operators</strong></td><td><code>=</code>, <code>==</code>, <code>&lt;&gt;</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>&amp;</code></td><td>Comparison, arithmetic, and string concatenation (<code>A2 &amp; " - " &amp; B2</code>) with matrix broadcasting.</td></tr>
                   <tr><td><strong>Compound AND (<code>*</code>) / OR (<code>+</code>) Criteria</strong></td><td><code>=FILTER(A2:C200, (A2:A200&lt;&gt;"")*(D2:D200=""), "")</code></td><td>Multiply parenthesized range checks with <code>*</code> for row-by-row <strong>AND</strong> logic, or add with <code>+</code> for <strong>OR</strong> logic inside <code>=FILTER</code>.</td></tr>
                   <tr><td><strong>Relative vs. Absolute (<code>$</code>)</strong></td><td><code>A2</code> vs. <code>$A$2:$D$200</code></td><td>Copy/paste (<code>Ctrl+C</code> → <code>Enter</code>) and Fill Handle drags automatically shift relative coordinates while locking <code>$</code> anchors.</td></tr>
                   <tr><td><strong>Cross-Sheet References</strong></td><td><code>'Title Tracking'!A2:D200</code></td><td>Read ranges from other tabs inside the same workbook using <code>Sheet!Range</code> (quote sheet names with spaces).</td></tr>
@@ -2167,28 +2164,23 @@
 
           <!-- Section 13 -->
           <article id="manual-sec-13" class="manual-section">
-            <h4>13. Supervisor Tools (<code>View-Only Inspector</code> &amp; <code>Multi-Workbook Master Rollup</code>)</h4>
-            <p>Open <strong><code>⚙️ Tools &amp; Setup ▾</code> → <code>Supervisor Multi-Workbook Rollup...</code></strong> to aggregate and classify requests across all agent workbooks in a folder:</p>
-            <figure class="manual-figure">
-              <img src="assets/images/manual/09-supervisor-master-rollup.png" alt="Supervisor Multi-Workbook Master Rollup Modal" class="manual-screenshot" loading="lazy">
-              <figcaption>Supervisor Multi-Workbook Master Rollup — KPI Cards, Parent Category Pills &amp; .xlsx Export</figcaption>
-            </figure>
+            <h4>13. Team Root, Shared Request Queue (<code>_SharedQueue/</code>) &amp; Bidirectional LedgerUI Sync</h4>
+            <p>TrackerUI collaborates lock-free with teammates and <strong>LedgerUI</strong> (team rollup analytics &amp; coordinator console) over a shared <strong>Team Root</strong> directory (<code>Contract v1.3</code>):</p>
             <ul class="manual-list">
-              <li><strong>Web Worker Background Parsing:</strong> Scans all mirror or working <code>.xlsx</code> files in a team directory without freezing the UI, deduplicating rolled-over rows by Tracking ID.</li>
-              <li><strong>Subtype → Parent Category Pipeline &amp; <code>.xlsx</code> Export:</strong> Maps granular actions into executive Parent Categories with 1-click category pills and exports a two-sheet summary report via <strong><code>Export Rollup (.xlsx)</code></strong>.</li>
+              <li><strong>Team Root Auto-Scaffolding (<code>⚙️ Setup ▾</code> → <code>Auto-Scaffold Team Root Folder...</code>):</strong> Creates <code>_Config/</code> (shared <code>ledgerId</code> manifest), <code>_Templates/</code>, <code>_ViewOnly_JSON/</code>, <code>_SharedQueue/</code>, and <code>Agents/&lt;YourName&gt;/{_Backups/, _State/}</code> with pre-flight nesting guards.</li>
+              <li><strong>Shared Request Queue (Header <code>Shared Queue</code> Button):</strong> Filter team items by <strong><code>Whose Queue</code></strong> quick-pills (<code>Unassigned Team Queue</code>, <code>&lt;Teammate&gt;'s Queue</code>, <code>My Queue</code>, <code>Claimed Today</code>), post new items, or hand off rows via <strong><code>📤 Send to Queue</code></strong>.</li>
+              <li><strong>Zero-Friction Out-Sick Claiming &amp; Takeovers:</strong> Stale prior-day claims from out-sick teammates yield automatically for 1-click claiming; active same-day claims run a live pre-claim scan of <code>_SharedQueue/claims/</code> and offer <strong><code>⚡ Claim Anyway</code></strong> takeover confirmation, stamping <code>[MM-DD-YYYY hh:mm AM/PM] Claimed from &lt;Source&gt; by &lt;Claimant&gt;</code> into Action Notes.</li>
+              <li><strong>Bidirectional Flags, Notes, Status Overrides &amp; Tags (<code>TrackerUI ↔ LedgerUI</code>):</strong> Flagging/unflagging syncs in both directions via <code>flagUpdatedAt</code> tombstones; coordinator notes added in <strong>LedgerUI</strong> (<code>ledgerNotes[]</code>) automatically merge chronologically into your active workbook's latest daily tab <code>Action Notes</code>; and coordinator <code>📌 Coord:</code> status overrides and <code>🏷️</code> tags display inline on rows and in Ticket Details.</li>
             </ul>
-            <figure class="manual-figure">
-              <img src="assets/images/manual/16-view-only-mirror-inspector.png" alt="Supervisor View-Only Mirror Inspector Modal" class="manual-screenshot" loading="lazy">
-              <figcaption>View-Only Mirror Inspector — Non-Locking Snapshot Reader with Tab Filtering &amp; Standalone Download</figcaption>
-            </figure>
           </article>
 
           <!-- Section 14 -->
           <article id="manual-sec-14" class="manual-section">
-            <h4>14. Backup, Portable <code>.json</code> Config &amp; PWA Updates</h4>
+            <h4>14. Rolling <code>_Backups/</code>, <code>_State/</code> Chrome-Wipe Recovery, <code>.json</code> Config &amp; PWA Updates</h4>
             <ul class="manual-list">
-              <li><strong>Export / Import Workspace Config (<code>.json</code>):</strong> Under <strong><code>⚙️ Tools &amp; Setup ▾</code></strong>, back up or restore department tracker profiles, custom column mappings, per-column <code>📋 Copy</code> toggles, and 12-column form layouts as a portable <code>.json</code> file.</li>
-              <li><strong>Instant Cache Refresh:</strong> Click the <strong><code data-app-version>v1.20.0</code></strong> version badge in the top-left header (or <strong><code>Check for Updates &amp; Clear Cache</code></strong> in Tools &amp; Setup) to verify and reload the latest version.</li>
+              <li><strong>Rolling Workbook Backups (<code>⚙️ Setup ▾</code> → <code>Workbook Backups &amp; Restore...</code>):</strong> Automatically retains up to <strong>7 content-hashed daily snapshots</strong>, <strong>3 pre-version-upgrade snapshots</strong>, and <strong>3 safety snapshots per destructive action</strong> (pre-rollover, pre-delete, pre-tab-delete, pre-restore) in <code>_Backups/</code>, with 1-click <strong><code>📸 Snapshot Now</code></strong>, <strong><code>⏪ Restore</code></strong>, and <strong><code>⬇️ Download</code></strong>.</li>
+              <li><strong>Automated <code>_State/</code> Chrome-Wipe Recovery:</strong> Personal preferences, theme/accent palette, column widths, form layouts, <code>Keep Request Fields on Enter Save</code>, and <code>rowFlags</code> snapshot automatically to <code>_State/state_&lt;agentUuid&gt;.json</code> and hidden <code>TrackerConfig</code>. Reconnecting after a browser wipe offers 1-click recovery (or run <strong><code>Restore Settings from _State/...</code></strong> in <code>⚙️ Setup ▾</code>).</li>
+              <li><strong>Portable <code>.json</code> Config &amp; Orange Pulsing PWA Updates:</strong> Export/import workspace configs in <code>⚙️ Setup ▾</code>, and click the top-left <strong><code data-app-version>v1.25.2</code></strong> pill (which pulses <strong>orange</strong> when an update is waiting) or <strong><code>Check for Updates &amp; Clear Cache</code></strong> to reload the latest release.</li>
             </ul>
           </article>
 
@@ -2201,17 +2193,18 @@
                   <tr><th>Goal / Action</th><th>Where to Click</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td>Connect or switch your Excel folder</td><td>Top Header → <strong><code>Select Agent Folder</code></strong> / <strong><code>Reconnect Folder</code></strong> (or <code>Tools &amp; Setup ▾</code>)</td></tr>
-                  <tr><td>Add or rename a department tracker tab</td><td><code>Workbooks</code> bar → <strong><code>+ Tracker Tab</code></strong> (or <strong>double-click</strong> tab to rename)</td></tr>
-                  <tr><td>Claim lock in active tab / retry locked save</td><td>Red Standby Banner → <strong><code>⚡ Take Over Active Session Here</code></strong> • Status Bar → <strong><code>💾 Retry Primary Save</code></strong></td></tr>
-                  <tr><td>Open or create a Scratch Sheet</td><td><code>Sheets</code> bar (right) → <strong><code>Scratch Sheets ▾</code></strong></td></tr>
-                  <tr><td>Filter by value or copy field to clipboard</td><td>Table split-pill → <strong>Click text to filter</strong> • <strong>Click right copy icon to copy</strong></td></tr>
-                  <tr><td>Extract <code>[XXXX-XX-XXXX]</code> ticket from Subject</td><td>Bottom Dock / Modal → <strong><code>🎯 Grab Ticket</code></strong> above Ticket Number</td></tr>
-                  <tr><td>Pull blank fields / push updates forward</td><td>Bottom Dock Header → <strong><code>📥 Pull Prior</code></strong> / <strong><code>🔄 Sync Forward</code></strong></td></tr>
-                  <tr><td>Adjust form field widths, order, or Notes height</td><td>Bottom Dock Header → <strong><code>🔒 Layout</code></strong> (unlocks <code>◀ ▶</code>, <code>− +</code>, <code>↕− ↕+</code>)</td></tr>
-                  <tr><td>Bulk copy, update status, or delete rows</td><td>Check left-hand row checkboxes → <strong><code>📋 Copy Row(s)</code></strong>, <strong><code>📅 Copy to Next Day / Tab...</code></strong>, or <strong><code>Apply</code></strong></td></tr>
+                  <tr><td>Connect folder or scaffold a Team Root</td><td>Top Header → <strong><code>Select Agent Folder</code></strong> (or <code>⚙️ Setup ▾</code> → <strong><code>Auto-Scaffold Team Root Folder...</code></strong>)</td></tr>
+                  <tr><td>Open Shared Queue or send a row to queue</td><td>Top Header → <strong><code>Shared Queue</code></strong> • Bottom Dock / Ticket Details → <strong><code>📤 Send to Queue</code></strong></td></tr>
+                  <tr><td>Flag a request or filter to flagged items</td><td>Row / Dock / Details → <strong><code>🚩</code></strong> / <strong><code>🚩 Flag</code></strong> • Toolbar Switch → <strong><code>🚩 Flagged</code></strong></td></tr>
+                  <tr><td>Keep form fields populated on <code>Enter</code> save</td><td><code>⚙️ Setup ▾</code> → <code>Request Editor</code> → <strong><code>Keep Request Fields on Enter Save</code></strong></td></tr>
+                  <tr><td>Reverse order or hide completed / UUID rows</td><td>Toolbar Switches → <strong><code>Newest First</code></strong>, <strong><code>Hide Completed</code></strong>, <strong><code>Hide ID</code></strong></td></tr>
+                  <tr><td>Resize or reset Daily Table column widths</td><td>Drag column header right border • Reset in <code>⚙️ Setup ▾</code> → <strong><code>Reset Table Column Widths</code></strong></td></tr>
+                  <tr><td>Change theme, surface palette, accent, or text size</td><td><code>⚙️ Setup ▾</code> → <strong><code>Appearance &amp; Display</code></strong> (<code>Color Theme</code>, <code>Accent Color</code>, <code>Text Size</code>)</td></tr>
+                  <tr><td>Roll over from yesterday or last month's <code>.xlsx</code></td><td>Top Header → <strong><code>Rollover / Sync</code></strong> (pick <strong><code>Source Tracker Workbook</code></strong> for prior month)</td></tr>
+                  <tr><td>Restore <code>.xlsx</code> backup or wiped browser settings</td><td><code>⚙️ Setup ▾</code> → <strong><code>Workbook Backups &amp; Restore...</code></strong> or <strong><code>Restore Settings from _State/...</code></strong></td></tr>
+                  <tr><td>Customize columns, dropdowns &amp; copy pills</td><td><code>⚙️ Setup ▾</code> → <strong><code>Configure Column Mapping...</code></strong> • Form layout: Bottom Dock → <strong><code>🔒 Layout</code></strong></td></tr>
+                  <tr><td>Export filtered table to CSV</td><td><code>🛠️ Tools ▾</code> → <strong><code>Export Current View (.csv)</code></strong></td></tr>
                   <tr><td>Build 3-bucket Red/Yellow/Green <code>=FILTER</code> lists</td><td>Scratch Toolbar (or Right-Click) → <strong><code>Auto-Filter Lists</code></strong></td></tr>
-                  <tr><td>Lock tracking IDs against auto-increment</td><td>Scratch Toolbar → <strong><code>Type: Text (@)</code></strong></td></tr>
                 </tbody>
               </table>
             </div>
@@ -2222,17 +2215,19 @@
                   <tr><th>Keyboard Shortcut</th><th>Action</th></tr>
                 </thead>
                 <tbody>
+                  <tr><td><code>Enter</code> <em>(in New Request Editor)</em></td><td>Saves request (keeps fields populated when <strong><code>Keep Request Fields on Enter Save</code></strong> is checked; <code>Shift+Enter</code> adds newline in Notes)</td></tr>
                   <tr><td><code>Arrow Keys</code> / <code>Tab</code> / <code>Shift+Tab</code></td><td>Move active cell selection across the Scratch Sheet grid</td></tr>
+                  <tr><td><code>Ctrl+B</code> / <code>Ctrl+I</code> / <code>Ctrl+U</code></td><td>Toggle <strong>Bold</strong>, <strong>Italic</strong>, or <strong>Underline</strong> on selected Scratch Sheet cells</td></tr>
                   <tr><td><code>Ctrl+C</code> then <code>Enter</code></td><td>Paste copied cell/range at destination and clear copy marquee immediately</td></tr>
-                  <tr><td><code>Enter</code> / <code>Shift+Enter</code></td><td>Commit cell edit and move down / up (or paste if copy marquee is active)</td></tr>
+                  <tr><td><code>Enter</code> / <code>Shift+Enter</code></td><td>Commit Scratch cell edit and move down / up (or paste if copy marquee is active)</td></tr>
                   <tr><td><code>Drag Corner Square</code></td><td>Fill across rows/columns (auto-increments Dates &amp; Numbers &lt;= 10 digits; hold <code>Ctrl</code> to copy only)</td></tr>
                   <tr><td><code>Double-Click Corner Square</code></td><td>Auto-fill formula or series down alongside adjacent columns</td></tr>
                   <tr><td><code>F2</code> or <code>Double-Click</code></td><td>Edit inside active Scratch Sheet cell without overwriting existing text</td></tr>
                   <tr><td><code>Shift + Arrow Keys</code></td><td>Expand multi-cell range selection on Scratch Sheets</td></tr>
-                  <tr><td><code>Ctrl+C</code> / <code>Ctrl+X</code> / <code>Ctrl+V</code></td><td>Copy / Cut / Paste cells (preserving fill colors, bold headers, HTML tables &amp; shifted formulas) or copy/paste checked request rows</td></tr>
+                  <tr><td><code>Ctrl+C</code> / <code>Ctrl+X</code> / <code>Ctrl+V</code></td><td>Copy / Cut / Paste cells (preserving fill colors, text styles, HTML tables &amp; shifted formulas) or copy/paste checked request rows</td></tr>
                   <tr><td><code>Delete</code> / <code>Backspace</code></td><td>Clear contents of selected Scratch Sheet cells</td></tr>
-                  <tr><td><code>Ctrl+Z</code> / <code>Ctrl+Y</code></td><td>Undo / Redo values, fill colors, data types &amp; Data to Columns (up to 50 steps)</td></tr>
-                  <tr><td><code>Ctrl+S</code></td><td>Immediately save pending Scratch Sheet edits to workbook &amp; mirror</td></tr>
+                  <tr><td><code>Ctrl+Z</code> / <code>Ctrl+Y</code></td><td>Undo / Redo values, text styles, fill colors, data types &amp; Data to Columns (up to 50 steps)</td></tr>
+                  <tr><td><code>Ctrl+S</code></td><td>Immediately save pending Scratch Sheet edits to workbook &amp; <code>_ViewOnly_JSON/</code> mirror</td></tr>
                   <tr><td><code>Escape</code></td><td>Cancel inline cell edit or close open modal / context menu / popover</td></tr>
                 </tbody>
               </table>
@@ -2304,21 +2299,21 @@
     <div class="status-bar-right">
       <span id="statusTimestamp" class="status-meta-item">Waiting for workbook...</span>
       <span class="status-divider">•</span>
-      <span class="status-meta-item" data-app-version title="TrackerUI Application Version">v1.25.1</span>
+      <span class="status-meta-item" data-app-version title="TrackerUI Application Version">v1.25.2</span>
     </div>
   </footer>
 
-  <script src="js/mockMasterAccounts.js?v=1.25.1"></script>
-  <script src="js/core-ui.js?v=1.25.1"></script>
-  <script src="js/directory-handles.js?v=1.25.1"></script>
-  <script src="js/xlsx-openxml.js?v=1.25.1"></script>
-  <script src="js/schema-mapper.js?v=1.25.1"></script>
-  <script src="js/backups-state.js?v=1.25.1"></script>
-  <script src="js/shared-queue.js?v=1.25.1"></script>
-  <script src="js/tracker-table.js?v=1.25.1"></script>
-  <script src="js/request-editors.js?v=1.25.1"></script>
-  <script src="js/spreadsheet-engine.js?v=1.25.1"></script>
-  <script src="js/scratch-sheets.js?v=1.25.1"></script>
-  <script src="js/rollover.js?v=1.25.1"></script>
+  <script src="js/mockMasterAccounts.js?v=1.25.2"></script>
+  <script src="js/core-ui.js?v=1.25.2"></script>
+  <script src="js/directory-handles.js?v=1.25.2"></script>
+  <script src="js/xlsx-openxml.js?v=1.25.2"></script>
+  <script src="js/schema-mapper.js?v=1.25.2"></script>
+  <script src="js/backups-state.js?v=1.25.2"></script>
+  <script src="js/shared-queue.js?v=1.25.2"></script>
+  <script src="js/tracker-table.js?v=1.25.2"></script>
+  <script src="js/request-editors.js?v=1.25.2"></script>
+  <script src="js/spreadsheet-engine.js?v=1.25.2"></script>
+  <script src="js/scratch-sheets.js?v=1.25.2"></script>
+  <script src="js/rollover.js?v=1.25.2"></script>
 </body>
 </html>
