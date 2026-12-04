@@ -2015,28 +2015,7 @@ function setBottomDockNewMode(focusInput = false, { restoreSavedDraft = false, c
   if (btnDockTicketDetails) {
     btnDockTicketDetails.style.display = 'none';
   }
-  if (typeof btnDockToggleFlag !== 'undefined' && btnDockToggleFlag) {
-  btnDockToggleFlag.addEventListener('click', async () => {
-    if (dockEditingTarget && dockEditingTarget.key) {
-      if (typeof toggleRequestFlagByKey === 'function') {
-        await toggleRequestFlagByKey(dockEditingTarget.key);
-      }
-    } else {
-      pendingNewDockFlagged = !pendingNewDockFlagged;
-      syncDockFlagButtonUI();
-    }
-  });
-}
-
-if (typeof btnTicketToggleFlag !== 'undefined' && btnTicketToggleFlag) {
-  btnTicketToggleFlag.addEventListener('click', async () => {
-    if (activeTicketDetailsTarget && activeTicketDetailsTarget.key && typeof toggleRequestFlagByKey === 'function') {
-      await toggleRequestFlagByKey(activeTicketDetailsTarget.key);
-    }
-  });
-}
-
-if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
+  if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
     btnDockSendToQueue.style.display = 'none';
   }
   if (btnDockCancelEdit) {
@@ -2120,28 +2099,7 @@ function loadRowIntoBottomDock(sheetName, rowNumber, focusInput = false, { expan
   if (btnDockTicketDetails) {
     btnDockTicketDetails.style.display = 'inline-block';
   }
-  if (typeof btnDockToggleFlag !== 'undefined' && btnDockToggleFlag) {
-  btnDockToggleFlag.addEventListener('click', async () => {
-    if (dockEditingTarget && dockEditingTarget.key) {
-      if (typeof toggleRequestFlagByKey === 'function') {
-        await toggleRequestFlagByKey(dockEditingTarget.key);
-      }
-    } else {
-      pendingNewDockFlagged = !pendingNewDockFlagged;
-      syncDockFlagButtonUI();
-    }
-  });
-}
-
-if (typeof btnTicketToggleFlag !== 'undefined' && btnTicketToggleFlag) {
-  btnTicketToggleFlag.addEventListener('click', async () => {
-    if (activeTicketDetailsTarget && activeTicketDetailsTarget.key && typeof toggleRequestFlagByKey === 'function') {
-      await toggleRequestFlagByKey(activeTicketDetailsTarget.key);
-    }
-  });
-}
-
-if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
+  if (typeof btnDockSendToQueue !== 'undefined' && btnDockSendToQueue) {
     const canQueue = Boolean(teamRootDirHandle || cachedTeamRootDirHandle || parentDirHandle || supervisorDirHandle);
     btnDockSendToQueue.style.display = canQueue ? 'inline-block' : 'none';
   }

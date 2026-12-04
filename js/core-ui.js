@@ -1004,18 +1004,47 @@ function getRowFlagState(trackingKey) {
   };
 }
 
-function isRowFlagged(trackingKey) {
+function resolveEffectiveRowFlag(trackingKey) {
   const norm = String(trackingKey || '').trim().toLowerCase();
-  if (!norm) return false;
+  if (!norm) return { flagged: false, flagUpdatedAt: '', flaggedBy: '' };
   const local = getRowFlagState(norm);
   const ov = ledgerOverlaysStore && ledgerOverlaysStore[norm];
-  if (ov && ov.flagUpdatedAt) {
-    const ovMs = Date.parse(ov.flagUpdatedAt) || 0;
-    const locMs = Date.parse(local.flagUpdatedAt || '') || 0;
-    if (ovMs > locMs) return Boolean(ov.flagged);
+  const ovMs = Date.parse((ov && ov.flagUpdatedAt) || '') || 0;
+  const locMs = Date.parse(local.flagUpdatedAt || '') || 0;
+
+  if (ovMs > 0 && locMs > 0) {
+    if (ovMs > locMs) {
+      return {
+        flagged: Boolean(ov.flagged),
+        flagUpdatedAt: String(ov.flagUpdatedAt || ''),
+        flaggedBy: String(ov.flaggedBy || 'Coordinator')
+      };
+    }
+    return local;
   }
-  if (local.flagUpdatedAt || local.flagged) return Boolean(local.flagged);
-  return Boolean(ov && ov.flagged);
+  if (ovMs > 0) {
+    return {
+      flagged: Boolean(ov.flagged),
+      flagUpdatedAt: String(ov.flagUpdatedAt || ''),
+      flaggedBy: String(ov.flaggedBy || 'Coordinator')
+    };
+  }
+  if (locMs > 0) {
+    return local;
+  }
+  if (local.flagged) return local;
+  if (ov && ov.flagged) {
+    return {
+      flagged: true,
+      flagUpdatedAt: String(ov.flagUpdatedAt || ''),
+      flaggedBy: String(ov.flaggedBy || 'Coordinator')
+    };
+  }
+  return { flagged: false, flagUpdatedAt: '', flaggedBy: '' };
+}
+
+function isRowFlagged(trackingKey) {
+  return Boolean(resolveEffectiveRowFlag(trackingKey).flagged);
 }
 
 function setRowFlagState(trackingKey, flagged, { updatedAt = '', flaggedBy = '', persist = true } = {}) {
@@ -2917,7 +2946,7 @@ if (typeof document !== 'undefined') {
 }
 
 // --- 9. APP VERSION, MULTI-TAB INSTANCE LOCKING, CHROME CHECK & PWA SERVICE WORKER ---
-const APP_VERSION = 'v1.25.0';
+const APP_VERSION = 'v1.25.1';
 
 function syncAppVersionDOM() {
   if (typeof document === 'undefined') return;

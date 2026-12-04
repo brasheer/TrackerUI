@@ -2761,28 +2761,36 @@ if (typeof btnToggleFlaggedOnly !== 'undefined' && btnToggleFlaggedOnly) {
   });
 }
 
+const flagToggleInFlightKeys = new Set();
+
 async function toggleRequestFlagByKey(trackingKey) {
   const normKey = String(trackingKey || '').trim().toLowerCase();
   if (!normKey || typeof setRowFlagState !== 'function' || typeof isRowFlagged !== 'function') return;
-  const nextFlagged = !isRowFlagged(normKey);
-  setRowFlagState(normKey, nextFlagged, {
-    flaggedBy: (agentIdentity && agentIdentity.agentName) || 'Agent',
-    persist: true
-  });
-  renderList();
-  if (typeof syncDockFlagButtonUI === 'function') syncDockFlagButtonUI();
-  if (typeof syncTicketDetailsFlagButtonUI === 'function') syncTicketDetailsFlagButtonUI();
-  if (typeof saveWorkbookToDisk === 'function' && workbook && workingFileHandle) {
-    await saveWorkbookToDisk({ silentLockAlert: true }).catch(() => {});
-  } else if (typeof writeJsonViewOnlyMirror === 'function') {
-    await writeJsonViewOnlyMirror().catch(() => {});
+  if (flagToggleInFlightKeys.has(normKey)) return;
+  flagToggleInFlightKeys.add(normKey);
+  try {
+    const nextFlagged = !isRowFlagged(normKey);
+    setRowFlagState(normKey, nextFlagged, {
+      flaggedBy: (agentIdentity && agentIdentity.agentName) || 'Agent',
+      persist: true
+    });
+    renderList();
+    if (typeof syncDockFlagButtonUI === 'function') syncDockFlagButtonUI();
+    if (typeof syncTicketDetailsFlagButtonUI === 'function') syncTicketDetailsFlagButtonUI();
+    if (typeof saveWorkbookToDisk === 'function' && workbook && workingFileHandle) {
+      await saveWorkbookToDisk({ silentLockAlert: true }).catch(() => {});
+    } else if (typeof writeJsonViewOnlyMirror === 'function') {
+      await writeJsonViewOnlyMirror().catch(() => {});
+    }
+    showToast(
+      nextFlagged
+        ? '🚩 Request flagged (will sync with LedgerUI).'
+        : 'Flag cleared from request.',
+      'info'
+    );
+  } finally {
+    flagToggleInFlightKeys.delete(normKey);
   }
-  showToast(
-    nextFlagged
-      ? '🚩 Request flagged (will sync with LedgerUI).'
-      : 'Flag cleared from request.',
-    'info'
-  );
 }
 
 function refreshRowLastAccessedDOM(trackingKey) {

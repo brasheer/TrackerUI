@@ -8,7 +8,15 @@ This document records the version release history, major feature rollouts, bug f
 
 ## Version Release History
 
-### `v1.25.0` (Current — `meerkat`)
+### `v1.25.1` (Current — `main`)
+- **🚩 Bidirectional Flag Sync Fix (`js/request-editors.js`, `js/core-ui.js`, `js/tracker-table.js`, `js/shared-queue.js`)**:
+  - Removed accidentally duplicated `btnDockToggleFlag` and `btnTicketToggleFlag` click listeners inside `resetBottomDockToNewMode()` and `loadRowIntoBottomDock()` that caused each row click to stack additional listeners and toggle flags repeatedly on a single click.
+  - Added a per-key re-entrancy guard (`flagToggleInFlightKeys`) in `toggleRequestFlagByKey()` so rapid clicks cannot race disk saves.
+  - Added `resolveEffectiveRowFlag()` in [`js/core-ui.js`](js/core-ui.js) and wired `extractMirrorRecordsFromWorkbook()` in [`js/shared-queue.js`](js/shared-queue.js) to always export a consistent timestamped `{ flagged, flagUpdatedAt, flaggedBy }` tuple to `_ViewOnly_JSON/`.
+- **PWA Cache Bump**:
+  - Incremented `CACHE_NAME` to `'tracker-ui-v73'` in [`sw.js`](sw.js) and synced `?v=1.25.1` across [`index.html`](index.html), [`js/core-ui.js`](js/core-ui.js), and [`package.json`](package.json).
+
+### `v1.25.0` (`meerkat` / `main`)
 - **🤝 Shared Contract `v1.3` Alignment — Bidirectional Flags, Coordinator Overlays, Bidirectional Notes & `TrackerConfig`-First Ownership (`CONTRACT.md`, `index.html`, `css/styles.css`, `js/core-ui.js`, `js/shared-queue.js`, `js/backups-state.js`, `js/tracker-table.js`, `js/request-editors.js`, `js/xlsx-openxml.js`)**:
   - Updated [`CONTRACT.md`](CONTRACT.md) to `v1.3` (matching **LedgerUI `v1.7.0`** byte-for-byte).
   - **Bidirectional Request Flagging & `🚩 Flagged` Filter**: Added 1-click row flag toggles (`.btn-row-flag`), Bottom Dock flag toggle (`#btnDockToggleFlag`), Popup Modal flag checkbox (`#chkModalFlagged`), Ticket Details flag toggle (`#btnTicketToggleFlag`), and the toolbar **`🚩 Flagged`** switch (`#btnToggleFlaggedOnly`). Flag state (`flagged`, `flagUpdatedAt`, `flaggedBy`, with explicit unflag tombstones) persists in `localStorage` (`trackerui_row_flags_v1`), hidden `TrackerConfig` (`rowFlagsJson`), `_State/`, and `_ViewOnly_JSON/mirror_*.json`, and reconciles newest-timestamp-wins against `_Ledger/overlays_*.json` and `_SharedQueue/shared-queue.json`.

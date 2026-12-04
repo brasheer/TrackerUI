@@ -310,12 +310,11 @@ function extractMirrorRecordsFromWorkbook(wb) {
     const actionCat = typeof resolveActionParentCategory === 'function'
       ? resolveActionParentCategory(latest.action || '')
       : '';
-    const flagState = typeof getRowFlagState === 'function'
-      ? getRowFlagState(trackingUuid)
-      : { flagged: false, flagUpdatedAt: '', flaggedBy: '' };
-    const isEffectivelyFlagged = typeof isRowFlagged === 'function'
-      ? isRowFlagged(trackingUuid)
-      : Boolean(flagState.flagged);
+    const effectiveFlag = typeof resolveEffectiveRowFlag === 'function'
+      ? resolveEffectiveRowFlag(trackingUuid)
+      : (typeof getRowFlagState === 'function'
+        ? getRowFlagState(trackingUuid)
+        : { flagged: false, flagUpdatedAt: '', flaggedBy: '' });
 
     records.push({
       trackingUuid,
@@ -333,9 +332,9 @@ function extractMirrorRecordsFromWorkbook(wb) {
       lotNumbers: latest.lots || '',
       notes: aggregatedNotes || (typeof normalizeNotesBlockUniform === 'function' ? normalizeNotesBlockUniform(latest.notes || '', latest.sheetName) : (latest.notes || '')),
       status: latest.status || '',
-      flagged: Boolean(flagState.flagUpdatedAt ? flagState.flagged : isEffectivelyFlagged),
-      flagUpdatedAt: flagState.flagUpdatedAt || '',
-      flaggedBy: flagState.flaggedBy || '',
+      flagged: Boolean(effectiveFlag.flagged),
+      flagUpdatedAt: effectiveFlag.flagUpdatedAt || '',
+      flaggedBy: effectiveFlag.flaggedBy || '',
       customValues: latest.customValues || {},
       firstSeenDate: first.sheetName,
       lastSeenDate: latest.sheetName,
