@@ -1044,6 +1044,33 @@ if (rolloverSourceGroup) {
     }
   });
 }
+if (rolloverPreviewBox) {
+  rolloverPreviewBox.addEventListener('change', (e) => {
+    const cb = e.target.closest('.chk-rollover-keep-open');
+    if (!cb || !cb.dataset.key) return;
+    if (typeof setRowKeepOpenState === 'function') {
+      setRowKeepOpenState(cb.dataset.key, Boolean(cb.checked), {
+        keepOpenBy: (typeof agentIdentity !== 'undefined' && agentIdentity && agentIdentity.agentName) || 'Agent',
+        persist: true
+      });
+    }
+    if (typeof renderList === 'function') renderList();
+    if (typeof syncDockKeepOpenButtonUI === 'function') syncDockKeepOpenButtonUI();
+    updateRolloverModalPreview();
+  });
+}
+
+function appendOverdueAutoCloseNote(existingNotes, overdueDays) {
+  const base = String(existingNotes || '').trim();
+  const stamp = typeof formatCurrentTimestampPrefix === 'function'
+    ? formatCurrentTimestampPrefix()
+    : `[${getTodayFormatted()}]`;
+  const daysNum = Math.max(11, Number(overdueDays || 0));
+  const line = `${stamp} Auto-closed after ${daysNum} days Overdue (>${SMART_OVERDUE_AUTO_CLOSE_DAYS}d)`;
+  if (!base) return line;
+  if (/auto-closed after \d+ days overdue/i.test(base)) return base;
+  return `${base}\n${line}`;
+}
 
 function buildConsolidatedRolloverItem(entries, baseRow, targetTabName = '') {
   const mergedNotes = mergeChronologicalActionNotes(entries);
@@ -1073,17 +1100,22 @@ function buildConsolidatedRolloverItem(entries, baseRow, targetTabName = '') {
     resolvedCustomStatus = getDefaultStatus();
   }
 
+  const itemKey = canonicalRow.key || baseRow.key || '';
   const fallbackRefTab = (entries[entries.length - 1] && entries[entries.length - 1].sheetName) || baseRow.sheetName;
   const overdueMetrics = typeof evaluateRequestOverdueMetrics === 'function'
-    ? evaluateRequestOverdueMetrics(entries, targetTabName || fallbackRefTab, resolvedCustomStatus)
-    : { ageDays: 0, carryCount: entries.length, firstSheet: fallbackRefTab, isWaitingOrHold: false, qualifiesForAutoOverdue: false };
+    ? evaluateRequestOverdueMetrics(entries, targetTabName || fallbackRefTab, resolvedCustomStatus, itemKey)
+    : { ageDays: 0, carryCount: entries.length, firstSheet: fallbackRefTab, isWaitingOrHold: false, qualifiesForAutoOverdue: false, overdueDays: 0, keepOpen: false, wouldAutoCloseWithoutKeepOpen: false, qualifiesForAutoClose: false };
   const isActive = typeof isRolloverActiveStatus === 'function'
     ? isRolloverActiveStatus(resolvedCustomStatus)
     : !isCompletedStatus(resolvedCustomStatus);
   const isWaitingOrHold = typeof isWaitingOrHoldStatus === 'function' && isWaitingOrHoldStatus(resolvedCustomStatus);
   const qualifiesOverdue = Boolean(isActive && !isWaitingOrHold && overdueMetrics.qualifiesForAutoOverdue);
+  const autoClosedOverdue = Boolean(isActive && overdueMetrics.qualifiesForAutoClose);
+  const wouldAutoCloseOverdue = Boolean(isActive && overdueMetrics.wouldAutoCloseWithoutKeepOpen);
+  const keptOpenOverdue = Boolean(wouldAutoCloseOverdue && overdueMetrics.keepOpen);
   const autoMutatedToOverdue = Boolean(
     qualifiesOverdue &&
+    !autoClosedOverdue &&
     typeof isOverdueStatus === 'function' &&
     !isOverdueStatus(resolvedCustomStatus)
   );
@@ -1097,6 +1129,7 @@ function buildConsolidatedRolloverItem(entries, baseRow, targetTabName = '') {
   const autoProgressedFromNew = Boolean(
     isActive &&
     !qualifiesOverdue &&
+    !autoClosedOverdue &&
     !isWaitingOrHold &&
     typeof isNewStatus === 'function' &&
     isNewStatus(resolvedCustomStatus) &&
@@ -1105,11 +1138,19 @@ function buildConsolidatedRolloverItem(entries, baseRow, targetTabName = '') {
   const nextInProgressLabel = typeof resolveInProgressStatusLabel === 'function'
     ? resolveInProgressStatusLabel()
     : 'In Progress';
-  const effectiveStatus = qualifiesOverdue
-    ? 'Overdue'
-    : (autoProgressedFromNew ? nextInProgressLabel : resolvedCustomStatus);
+  const autoClosedStatusLabel = typeof resolveAutoClosedStatusLabel === 'function'
+    ? resolveAutoClosedStatusLabel()
+    : 'Closed';
+  const effectiveStatus = autoClosedOverdue
+    ? autoClosedStatusLabel
+    : (qualifiesOverdue
+        ? 'Overdue'
+        : (autoProgressedFromNew ? nextInProgressLabel : resolvedCustomStatus));
+  const finalNotes = autoClosedOverdue
+    ? appendOverdueAutoCloseNote(mergedNotes, overdueMetrics.overdueDays)
+    : mergedNotes;
   const isOverdueFlag = Boolean(
-    isActive && !isWaitingOrHold && (
+    isActive && !isWaitingOrHold && !autoClosedOverdue && (
       (typeof isOverdueStatus === 'function' && isOverdueStatus(effectiveStatus)) ||
       qualifiesOverdue
     )
@@ -1134,7 +1175,7 @@ function buildConsolidatedRolloverItem(entries, baseRow, targetTabName = '') {
         consolidatedCustomValues[k] = '';
       }
       if (c.colIndex === activeSchemaConfig.notesCol) {
-        consolidatedCustomValues[k] = mergedNotes;
+        consolidatedCustomValues[k] = finalNotes;
         return;
       }
       if (c.colIndex === activeSchemaConfig.ticketCol) {
@@ -1168,7 +1209,7 @@ function buildConsolidatedRolloverItem(entries, baseRow, targetTabName = '') {
     action: pickLatestIfUnkeyedMerge(baseRow.action, 'action'),
     yard: pickLatestIfUnkeyedMerge(baseRow.yard, 'yard'),
     lots: pickLatestIfUnkeyedMerge(baseRow.lots, 'lots'),
-    notes: mergedNotes,
+    notes: finalNotes,
     status: effectiveStatus,
     ...(consolidatedCustomValues ? { customValues: consolidatedCustomValues } : {}),
     _entries: entries,
@@ -1176,7 +1217,11 @@ function buildConsolidatedRolloverItem(entries, baseRow, targetTabName = '') {
     _firstSheet: overdueMetrics.firstSheet || (entries[0] ? entries[0].sheetName : baseRow.sheetName),
     _ageDays: overdueMetrics.ageDays,
     _carryCount: overdueMetrics.carryCount,
+    _overdueDays: overdueMetrics.overdueDays || 0,
     _autoOverdue: autoMutatedToOverdue,
+    _autoClosedOverdue: autoClosedOverdue,
+    _wouldAutoCloseOverdue: wouldAutoCloseOverdue,
+    _keptOpenOverdue: keptOpenOverdue,
     _autoProgressedFromNew: autoProgressedFromNew,
     _previousStatus: resolvedCustomStatus,
     _isOverdue: isOverdueFlag,
@@ -1425,13 +1470,27 @@ function computeRolloverAnalysis(targetTabName, includeFutureTabs, sourceMode = 
         : !isCompletedStatus(targetRow.status);
       const isTargetComplete = !targetIsActive;
       const targetOverdueMetrics = typeof evaluateRequestOverdueMetrics === 'function'
-        ? evaluateRequestOverdueMetrics([...group.entries, targetRow], targetTabName, targetRow.status)
-        : { qualifiesForAutoOverdue: false, ageDays: 0, carryCount: group.entries.length + 1, isWaitingOrHold: false };
+        ? evaluateRequestOverdueMetrics([...group.entries, targetRow], targetTabName, targetRow.status, targetRow.key)
+        : { qualifiesForAutoOverdue: false, ageDays: 0, carryCount: group.entries.length + 1, isWaitingOrHold: false, overdueDays: 0, keepOpen: false, wouldAutoCloseWithoutKeepOpen: false, qualifiesForAutoClose: false };
       const targetIsWaiting = typeof isWaitingOrHoldStatus === 'function' && isWaitingOrHoldStatus(targetRow.status);
+      const autoCloseOnTarget = Boolean(
+        inSelectedSourceScope &&
+        targetIsActive &&
+        !targetIsWaiting &&
+        targetOverdueMetrics.qualifiesForAutoClose
+      );
+      const wouldAutoCloseOnTarget = Boolean(
+        inSelectedSourceScope &&
+        targetIsActive &&
+        !targetIsWaiting &&
+        targetOverdueMetrics.wouldAutoCloseWithoutKeepOpen
+      );
+      const keptOpenOnTarget = Boolean(wouldAutoCloseOnTarget && targetOverdueMetrics.keepOpen);
       const autoOverdueOnTarget = Boolean(
         inSelectedSourceScope &&
         targetIsActive &&
         !targetIsWaiting &&
+        !autoCloseOnTarget &&
         targetOverdueMetrics.qualifiesForAutoOverdue &&
         typeof isOverdueStatus === 'function' &&
         !isOverdueStatus(targetRow.status)
@@ -1440,6 +1499,7 @@ function computeRolloverAnalysis(targetTabName, includeFutureTabs, sourceMode = 
         inSelectedSourceScope &&
         targetIsActive &&
         !targetIsWaiting &&
+        !autoCloseOnTarget &&
         !autoOverdueOnTarget &&
         group.entries.length > 0 &&
         typeof isNewStatus === 'function' &&
@@ -1462,6 +1522,10 @@ function computeRolloverAnalysis(targetTabName, includeFutureTabs, sourceMode = 
         latestRow: consolidatedLatest,
         targetRow,
         reopenedOnSource: inSelectedSourceScope && isTargetComplete && !isLatestComplete,
+        autoCloseOnTarget,
+        wouldAutoCloseOnTarget,
+        keptOpenOnTarget,
+        targetOverdueDays: targetOverdueMetrics.overdueDays || 0,
         autoOverdueOnTarget,
         autoProgressedOnTarget,
         hasMissingPriorNotes: inSelectedSourceScope && hasMissingPriorNotes,
@@ -1500,6 +1564,10 @@ function computeRolloverAnalysis(targetTabName, includeFutureTabs, sourceMode = 
         latestRow: targetRow,
         targetRow,
         reopenedOnSource: false,
+        autoCloseOnTarget: false,
+        wouldAutoCloseOnTarget: false,
+        keptOpenOnTarget: false,
+        targetOverdueDays: 0,
         autoOverdueOnTarget: false,
         autoProgressedOnTarget: false,
         hasMissingPriorNotes: false,
@@ -1620,10 +1688,10 @@ function updateRolloverModalPreview() {
   if (rolloverSourceDesc) {
     if (rolloverSourceMode === 'previous') {
       rolloverSourceDesc.textContent = immediateLabels.length > 0
-        ? `Carries forward unfinished requests from ${immediateLabels.join(' & ')} only (Complete / Closed excluded). "New" transitions to "In Progress", Waiting / On Hold stay preserved (exempt from Overdue), and other items > 5 days old or carried 7+ times auto-update to Overdue.`
+        ? `Carries forward unfinished requests from ${immediateLabels.join(' & ')} only (Complete / Closed excluded). "New" moves to "In Progress", Waiting / On Hold stay preserved, items > 5d old or carried 7+ times turn Overdue, and items Overdue > 10 days auto-close unless "Keep Open" is checked.`
         : `No daily sheet exists prior to ${targetVal}. Create or select a later date, choose a prior tracker workbook above, or include future-dated tabs below.`;
     } else {
-      rolloverSourceDesc.textContent = `Scans all ${totalPriorCount} daily tab(s) prior to ${targetVal} chronologically${extSnap ? ` (including "${extSnap.fileName}")` : ''} (Complete / Closed excluded). "New" transitions to "In Progress", Waiting / On Hold stay preserved (exempt from Overdue), and other items > 5 days old or carried 7+ times auto-update to Overdue.`;
+      rolloverSourceDesc.textContent = `Scans all ${totalPriorCount} daily tab(s) prior to ${targetVal} chronologically${extSnap ? ` (including "${extSnap.fileName}")` : ''} (Complete / Closed excluded). "New" moves to "In Progress", Waiting / On Hold stay preserved, items > 5d old or carried 7+ times turn Overdue, and items Overdue > 10 days auto-close unless "Keep Open" is checked.`;
     }
   }
 
@@ -1656,16 +1724,20 @@ function updateRolloverModalPreview() {
     </div>
   `;
 
+  const activeRollOverItems = plan.toRollOver.filter(it => !it._autoClosedOverdue);
+  const autoClosingRollOverItems = plan.toRollOver.filter(it => it._autoClosedOverdue);
+  const autoClosingTargetItems = plan.alreadyOnTarget.filter(e => e.autoCloseOnTarget);
+
   html += `<div>
-    <div class="preview-section-title">Unfinished Unique Requests to Roll Over (${plan.toRollOver.length})</div>`;
-  if (plan.toRollOver.length === 0) {
+    <div class="preview-section-title">Unfinished Unique Requests to Roll Over (${activeRollOverItems.length})</div>`;
+  if (activeRollOverItems.length === 0) {
     const emptyMsg = plan.sourceMode === 'previous' && immediateLabels.length > 0
-      ? `No unfinished requests found on ${escapeHtml(immediateLabels.join(' / '))} that aren't already on ${escapeHtml(targetVal)}.`
-      : 'No new unfinished requests found across source sheets.';
+      ? `No active unfinished requests found on ${escapeHtml(immediateLabels.join(' / '))} that aren't already on ${escapeHtml(targetVal)}.`
+      : 'No new active unfinished requests found across source sheets.';
     html += `<div style="color:var(--text-muted); font-size:0.78125rem;">${emptyMsg}</div>`;
   } else {
     html += `<div class="preview-list">`;
-    plan.toRollOver.forEach(item => {
+    activeRollOverItems.forEach(item => {
       const wbOriginTag = item._sourceWorkbookName ? ` (${escapeHtml(item._sourceWorkbookName)})` : '';
       const spanInfo = item._sourceTabCount > 1
         ? `From ${escapeHtml(item._firstSheet)} → ${escapeHtml(item.sheetName)}${wbOriginTag} (${item._sourceTabCount} days consolidated${item._ageDays > 0 ? ` • ${item._ageDays}d old` : ''})`
@@ -1678,24 +1750,77 @@ function updateRolloverModalPreview() {
       const badgeClass = typeof getStatusBadgeClass === 'function'
         ? getStatusBadgeClass(item.status)
         : 'badge-pending';
-      const badgeLabel = item._autoOverdue
-        ? `⚠️ ${escapeHtml(item._previousStatus)} → Overdue (${item._ageDays}d / ${item._carryCount}x)`
-        : (item._autoProgressedFromNew
-            ? `${escapeHtml(item._previousStatus)} → ${escapeHtml(item.status)}`
-            : escapeHtml(item.status));
+      const badgeLabel = item._keptOpenOverdue
+        ? `🔓 Kept Open (${item._overdueDays}d Overdue)`
+        : (item._autoOverdue
+            ? `⚠️ ${escapeHtml(item._previousStatus)} → Overdue (${item._ageDays}d / ${item._carryCount}x)`
+            : (item._autoProgressedFromNew
+                ? `${escapeHtml(item._previousStatus)} → ${escapeHtml(item.status)}`
+                : escapeHtml(item.status)));
+      const keepOpenCheckboxHtml = item._wouldAutoCloseOverdue
+        ? `<label style="display:inline-flex; align-items:center; gap:5px; font-size:0.72rem; font-weight:600; color:var(--warning-text); cursor:pointer; white-space:nowrap;" title="Uncheck to allow auto-closing this >10d overdue request"><input type="checkbox" class="chk-rollover-keep-open" data-key="${escapeHtml(item.key)}" checked> Keep Open</label>`
+        : '';
       html += `
         <div class="preview-item${statusHighlightClass}">
           <div class="preview-item-main">
             <strong>${escapeHtml(getRolloverItemDisplayTitle(item))}</strong>
             <span class="preview-item-sub">${escapeHtml(item.broker || 'No Broker')} • ${spanInfo}${notesMeta} • ID: ${escapeHtml(item.key.slice(0, 8))}...</span>
           </div>
-          <span class="badge ${badgeClass}">${badgeLabel}</span>
+          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            ${keepOpenCheckboxHtml}
+            <span class="badge ${badgeClass}">${badgeLabel}</span>
+          </div>
         </div>
       `;
     });
     html += `</div>`;
   }
   html += `</div>`;
+
+  const totalAutoClosingCount = autoClosingRollOverItems.length + autoClosingTargetItems.length;
+  if (totalAutoClosingCount > 0) {
+    const autoClosedLbl = typeof resolveAutoClosedStatusLabel === 'function' ? resolveAutoClosedStatusLabel() : 'Closed';
+    html += `<div>
+      <div class="preview-section-title warning-title">
+        Auto-Closing (&gt;10 Days Overdue — Check "Keep Open" to Retain) (${totalAutoClosingCount})
+      </div>
+      <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:6px;">
+        These requests have been <strong>Overdue for more than 10 days</strong> and will automatically be marked <strong>${escapeHtml(autoClosedLbl)}</strong> unless you check <strong>Keep Open</strong> below:
+      </div>
+      <div class="preview-list">`;
+    autoClosingRollOverItems.forEach(item => {
+      const wbOriginTag = item._sourceWorkbookName ? ` (${escapeHtml(item._sourceWorkbookName)})` : '';
+      html += `
+        <div class="preview-item completed-outline-green">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.75rem; font-weight:600; cursor:pointer; flex-shrink:0;">
+            <input type="checkbox" class="chk-rollover-keep-open" data-key="${escapeHtml(item.key)}" style="width:15px; height:15px;">
+            <span>Keep Open</span>
+          </label>
+          <div class="preview-item-main" style="flex:1;">
+            <strong>${escapeHtml(getRolloverItemDisplayTitle(item))}</strong>
+            <span class="preview-item-sub">${escapeHtml(item.broker || 'No Broker')} • ${escapeHtml(item._firstSheet)} → ${escapeHtml(item.sheetName)}${wbOriginTag} • Overdue ${item._overdueDays}d • ID: ${escapeHtml(item.key.slice(0, 8))}...</span>
+          </div>
+          <span class="badge badge-complete">Overdue (${item._overdueDays}d) → ${escapeHtml(autoClosedLbl)}</span>
+        </div>
+      `;
+    });
+    autoClosingTargetItems.forEach(({ targetRow, targetOverdueDays }) => {
+      html += `
+        <div class="preview-item completed-outline-green">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.75rem; font-weight:600; cursor:pointer; flex-shrink:0;">
+            <input type="checkbox" class="chk-rollover-keep-open" data-key="${escapeHtml(targetRow.key)}" style="width:15px; height:15px;">
+            <span>Keep Open</span>
+          </label>
+          <div class="preview-item-main" style="flex:1;">
+            <strong>${escapeHtml(getRolloverItemDisplayTitle(targetRow))}</strong>
+            <span class="preview-item-sub">${escapeHtml(targetRow.broker || 'No Broker')} • Row ${targetRow.rowNumber} already on ${escapeHtml(targetVal)} • Overdue ${targetOverdueDays}d</span>
+          </div>
+          <span class="badge badge-complete">Overdue (${targetOverdueDays}d) → ${escapeHtml(autoClosedLbl)}</span>
+        </div>
+      `;
+    });
+    html += `</div></div>`;
+  }
 
   if (plan.alreadyOnTarget.length > 0) {
     html += `<div>
@@ -1704,11 +1829,16 @@ function updateRolloverModalPreview() {
     const nextInProgressLbl = typeof resolveInProgressStatusLabel === 'function'
       ? resolveInProgressStatusLabel()
       : 'In Progress';
-    plan.alreadyOnTarget.forEach(({ targetRow, latestRow, reopenedOnSource, autoOverdueOnTarget, autoProgressedOnTarget, hasMissingPriorNotes }) => {
+    const autoClosedLbl = typeof resolveAutoClosedStatusLabel === 'function'
+      ? resolveAutoClosedStatusLabel()
+      : 'Closed';
+    plan.alreadyOnTarget.forEach(({ targetRow, latestRow, reopenedOnSource, autoCloseOnTarget, wouldAutoCloseOnTarget, keptOpenOnTarget, targetOverdueDays, autoOverdueOnTarget, autoProgressedOnTarget, hasMissingPriorNotes }) => {
       const syncNoteLabel = hasMissingPriorNotes ? ' • +Append missing prior notes' : '';
-      const effectiveTargetStatus = autoOverdueOnTarget
-        ? 'Overdue'
-        : (reopenedOnSource ? latestRow.status : (autoProgressedOnTarget ? nextInProgressLbl : targetRow.status));
+      const effectiveTargetStatus = autoCloseOnTarget
+        ? autoClosedLbl
+        : (autoOverdueOnTarget
+            ? 'Overdue'
+            : (reopenedOnSource ? latestRow.status : (autoProgressedOnTarget ? nextInProgressLbl : targetRow.status)));
       const targetBadgeClass = typeof getStatusBadgeClass === 'function'
         ? getStatusBadgeClass(effectiveTargetStatus)
         : (isCompletedStatus(targetRow.status) ? 'badge-complete' : 'badge-pending');
@@ -1720,18 +1850,26 @@ function updateRolloverModalPreview() {
       const targetHighlightClass = isTargetCompleted
         ? ' completed-outline-green'
         : (isTargetOverdue ? ' overdue-outline-red' : (isTargetWaiting ? ' waiting-outline-purple' : ''));
-      const statusArrowText = reopenedOnSource
-        ? ` → Reopen (${escapeHtml(latestRow.status)})`
-        : (autoOverdueOnTarget ? ' → Overdue' : (autoProgressedOnTarget ? ` → ${escapeHtml(nextInProgressLbl)}` : ''));
+      const statusArrowText = autoCloseOnTarget
+        ? ` → ${escapeHtml(autoClosedLbl)} (${targetOverdueDays}d Overdue)`
+        : (reopenedOnSource
+            ? ` → Reopen (${escapeHtml(latestRow.status)})`
+            : (autoOverdueOnTarget ? ' → Overdue' : (autoProgressedOnTarget ? ` → ${escapeHtml(nextInProgressLbl)}` : '')));
+      const targetKeepOpenCb = wouldAutoCloseOnTarget
+        ? `<label style="display:inline-flex; align-items:center; gap:5px; font-size:0.72rem; font-weight:600; color:var(--warning-text); cursor:pointer; white-space:nowrap;" title="Keep Open past >10d Overdue"><input type="checkbox" class="chk-rollover-keep-open" data-key="${escapeHtml(targetRow.key)}" ${keptOpenOnTarget ? 'checked' : ''}> Keep Open</label>`
+        : '';
       html += `
         <div class="preview-item${targetHighlightClass}">
           <div class="preview-item-main">
             <strong>${escapeHtml(getRolloverItemDisplayTitle(targetRow))}</strong>
             <span class="preview-item-sub">${escapeHtml(targetRow.broker || 'No Broker')} • Row ${targetRow.rowNumber} on ${escapeHtml(targetVal)}${syncNoteLabel}</span>
           </div>
-          <span class="badge ${targetBadgeClass}">
-            ${escapeHtml(targetRow.status)}${statusArrowText}
-          </span>
+          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            ${targetKeepOpenCb}
+            <span class="badge ${targetBadgeClass}">
+              ${escapeHtml(targetRow.status)}${statusArrowText}
+            </span>
+          </div>
         </div>
       `;
     });
@@ -1865,8 +2003,12 @@ rolloverForm.addEventListener('submit', async (e) => {
     let alreadyPresentCount = existingTargetList.length;
     let reopenedCount = 0;
     let autoOverdueCount = 0;
+    let autoClosedCount = 0;
     let autoProgressedCount = 0;
     let notesSyncedCount = 0;
+    const autoClosedTargetLabel = typeof resolveAutoClosedStatusLabel === 'function'
+      ? resolveAutoClosedStatusLabel()
+      : 'Closed';
 
     for (const item of itemsToCarry) {
       const normKey = item.key.toLowerCase();
@@ -1880,6 +2022,12 @@ rolloverForm.addEventListener('submit', async (e) => {
         existingTargetList.push(item);
         unifyHistoricalGroupTrackingIds(item._entries, item.key);
         addedCount++;
+        if (item._autoClosedOverdue) {
+          autoClosedCount++;
+          if (typeof ensureStatusOptionExists === 'function') {
+            ensureStatusOptionExists(item.status || autoClosedTargetLabel);
+          }
+        }
         if (item._autoOverdue) {
           autoOverdueCount++;
         }
@@ -1903,14 +2051,21 @@ rolloverForm.addEventListener('submit', async (e) => {
         unifyHistoricalGroupTrackingIds(entry.groupEntries, entry.targetRow.key);
       }
 
-      if (entry.reopenedOnSource || entry.autoOverdueOnTarget || entry.autoProgressedOnTarget || entry.hasMissingPriorNotes) {
+      if (entry.reopenedOnSource || entry.autoCloseOnTarget || entry.autoOverdueOnTarget || entry.autoProgressedOnTarget || entry.hasMissingPriorNotes) {
         const excelRow = targetSheet.getRow(entry.targetRow.rowNumber);
-        if ((entry.reopenedOnSource || entry.autoOverdueOnTarget || entry.autoProgressedOnTarget) && targetColMap.statusCol) {
-          const nextStatus = entry.autoOverdueOnTarget
-            ? 'Overdue'
-            : (entry.reopenedOnSource ? entry.latestRow.status : nextInProgressOnTarget);
+        if ((entry.reopenedOnSource || entry.autoCloseOnTarget || entry.autoOverdueOnTarget || entry.autoProgressedOnTarget) && targetColMap.statusCol) {
+          const nextStatus = entry.autoCloseOnTarget
+            ? autoClosedTargetLabel
+            : (entry.autoOverdueOnTarget
+                ? 'Overdue'
+                : (entry.reopenedOnSource ? entry.latestRow.status : nextInProgressOnTarget));
           excelRow.getCell(targetColMap.statusCol).value = nextStatus;
-          if (entry.autoOverdueOnTarget) {
+          if (entry.autoCloseOnTarget) {
+            autoClosedCount++;
+            if (typeof ensureStatusOptionExists === 'function') {
+              ensureStatusOptionExists(nextStatus);
+            }
+          } else if (entry.autoOverdueOnTarget) {
             autoOverdueCount++;
             if (typeof ensureStatusOptionExists === 'function') {
               ensureStatusOptionExists('Overdue');
@@ -1924,9 +2079,13 @@ rolloverForm.addEventListener('submit', async (e) => {
             reopenedCount++;
           }
         }
-        if (entry.hasMissingPriorNotes && entry.mergedTargetNotes && targetColMap.notesCol) {
-          excelRow.getCell(targetColMap.notesCol).value = entry.mergedTargetNotes;
-          notesSyncedCount++;
+        let updatedTargetNotes = entry.hasMissingPriorNotes ? entry.mergedTargetNotes : entry.targetRow.notes;
+        if (entry.autoCloseOnTarget) {
+          updatedTargetNotes = appendOverdueAutoCloseNote(updatedTargetNotes, entry.targetOverdueDays);
+        }
+        if ((entry.hasMissingPriorNotes || entry.autoCloseOnTarget) && updatedTargetNotes && targetColMap.notesCol) {
+          excelRow.getCell(targetColMap.notesCol).value = updatedTargetNotes;
+          if (entry.hasMissingPriorNotes) notesSyncedCount++;
         }
         excelRow.commit();
       }
@@ -1945,6 +2104,7 @@ rolloverForm.addEventListener('submit', async (e) => {
       if (reopenedCount > 0) detailsParts.push(`${reopenedCount} reopened`);
       if (autoProgressedCount > 0) detailsParts.push(`${autoProgressedCount} New → In Progress`);
       if (autoOverdueCount > 0) detailsParts.push(`${autoOverdueCount} marked Overdue`);
+      if (autoClosedCount > 0) detailsParts.push(`${autoClosedCount} auto-closed (>10d Overdue)`);
       const actionLabel = createdNewSheet ? `Created & synced ${targetTabName}` : `Synced ${targetTabName}`;
       const priorWbSuffix = (extSnap && extSnap.fileName) ? ` from "${extSnap.fileName}"` : '';
       const msg = `${actionLabel}: Rolled over ${addedCount} unique request(s)${priorWbSuffix} (${detailsParts.join(', ')}).`;

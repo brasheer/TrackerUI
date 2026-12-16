@@ -372,6 +372,7 @@ const DEFAULT_STATUSES = [
   'On Hold',
   'Overdue',
   'Escalated',
+  'Closed',
   'Complete'
 ];
 
@@ -421,6 +422,7 @@ const ROLLOVER_ACTIVE_STATUS_WHITELIST = new Set([
 
 const SMART_OVERDUE_MAX_AGE_DAYS = 5;
 const SMART_OVERDUE_MIN_CARRIES = 7;
+const SMART_OVERDUE_AUTO_CLOSE_DAYS = 10;
 
 const STANDARD_HEADERS = [
   'Subject',
@@ -546,13 +548,23 @@ function getStatusBadgeClass(status) {
   return 'badge-pending';
 }
 
-function evaluateRequestOverdueMetrics(entries, referenceTabOrTime = null, currentStatus = '') {
+function resolveAutoClosedStatusLabel() {
+  if (typeof validationStatuses !== 'undefined' && Array.isArray(validationStatuses)) {
+    const match = validationStatuses.find(s => /^closed$/i.test(String(s || '').trim()));
+    if (match) return String(match).trim();
+  }
+  return 'Closed';
+}
+
+function evaluateRequestOverdueMetrics(entries, referenceTabOrTime = null, currentStatus = '', trackingKey = '') {
   const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
   let firstTime = 0;
   let firstSheet = '';
   let latestTime = 0;
   let latestEntryStatus = '';
+  let firstExplicitOverdueTime = 0;
   const distinctSheets = new Set();
+  const sortedDistinctTimes = [];
 
   list.forEach(entry => {
     if (!entry) return;
@@ -561,6 +573,7 @@ function evaluateRequestOverdueMetrics(entries, referenceTabOrTime = null, curre
     }
     const t = entry.sheetName ? parseDateTab(entry.sheetName) : 0;
     if (t > 0) {
+      sortedDistinctTimes.push(t);
       if (!firstTime || t < firstTime) {
         firstTime = t;
         firstSheet = entry.sheetName;
@@ -570,6 +583,9 @@ function evaluateRequestOverdueMetrics(entries, referenceTabOrTime = null, curre
         if (entry.status && String(entry.status).trim() !== '') {
           latestEntryStatus = String(entry.status).trim();
         }
+      }
+      if (entry.status && isOverdueStatus(entry.status) && (!firstExplicitOverdueTime || t < firstExplicitOverdueTime)) {
+        firstExplicitOverdueTime = t;
       }
     } else if (!latestTime && entry.status && String(entry.status).trim() !== '') {
       latestEntryStatus = String(entry.status).trim();
@@ -609,12 +625,46 @@ function evaluateRequestOverdueMetrics(entries, referenceTabOrTime = null, curre
     ageDays > SMART_OVERDUE_MAX_AGE_DAYS || carryCount >= SMART_OVERDUE_MIN_CARRIES
   );
 
+  const uniqueTimes = Array.from(new Set(sortedDistinctTimes)).sort((a, b) => a - b);
+  const agePastSlaDays = (!isWaitingOrHold && ageDays > SMART_OVERDUE_MAX_AGE_DAYS)
+    ? (ageDays - SMART_OVERDUE_MAX_AGE_DAYS)
+    : 0;
+  const explicitOverdueDays = (!isWaitingOrHold && firstExplicitOverdueTime > 0 && refTime >= firstExplicitOverdueTime)
+    ? Math.round((refTime - firstExplicitOverdueTime) / (1000 * 60 * 60 * 24))
+    : 0;
+  const seventhTime = uniqueTimes.length >= SMART_OVERDUE_MIN_CARRIES
+    ? uniqueTimes[SMART_OVERDUE_MIN_CARRIES - 1]
+    : 0;
+  const carryOverdueDays = (!isWaitingOrHold && seventhTime > 0 && refTime >= seventhTime)
+    ? Math.round((refTime - seventhTime) / (1000 * 60 * 60 * 24))
+    : 0;
+  const overdueDays = Math.max(agePastSlaDays, explicitOverdueDays, carryOverdueDays);
+
+  const effKey = String(
+    trackingKey ||
+    (list[list.length - 1] && list[list.length - 1].key) ||
+    (list[0] && list[0].key) ||
+    ''
+  ).trim().toLowerCase();
+  const keepOpen = Boolean(effKey && typeof isRowKeepOpen === 'function' && isRowKeepOpen(effKey));
+  const wouldAutoCloseWithoutKeepOpen = Boolean(
+    !isWaitingOrHold &&
+    !isCompletedStatus(resolvedStatus) &&
+    (qualifiesForAutoOverdue || isOverdueStatus(resolvedStatus)) &&
+    overdueDays > SMART_OVERDUE_AUTO_CLOSE_DAYS
+  );
+  const qualifiesForAutoClose = Boolean(wouldAutoCloseWithoutKeepOpen && !keepOpen);
+
   return {
     ageDays,
     carryCount,
     firstSheet,
     isWaitingOrHold,
-    qualifiesForAutoOverdue
+    qualifiesForAutoOverdue,
+    overdueDays,
+    keepOpen,
+    wouldAutoCloseWithoutKeepOpen,
+    qualifiesForAutoClose
   };
 }
 
@@ -622,7 +672,7 @@ function mergeRequiredOperationalStatuses(baseStatuses) {
   const list = Array.isArray(baseStatuses)
     ? baseStatuses.map(s => String(s || '').trim()).filter(Boolean)
     : [];
-  const required = ['Waiting', 'On Hold', 'Overdue'];
+  const required = ['Waiting', 'On Hold', 'Overdue', 'Closed'];
   const result = [...list];
 
   required.forEach(reqStatus => {
@@ -991,16 +1041,19 @@ function saveRowFlagsStore() {
 function getRowFlagState(trackingKey) {
   const norm = String(trackingKey || '').trim().toLowerCase();
   if (!norm || !rowFlagsStore || typeof rowFlagsStore !== 'object') {
-    return { flagged: false, flagUpdatedAt: '', flaggedBy: '' };
+    return { flagged: false, flagUpdatedAt: '', flaggedBy: '', keepOpen: false, keepOpenUpdatedAt: '', keepOpenBy: '' };
   }
   const entry = rowFlagsStore[norm];
   if (!entry || typeof entry !== 'object') {
-    return { flagged: false, flagUpdatedAt: '', flaggedBy: '' };
+    return { flagged: false, flagUpdatedAt: '', flaggedBy: '', keepOpen: false, keepOpenUpdatedAt: '', keepOpenBy: '' };
   }
   return {
     flagged: Boolean(entry.flagged),
     flagUpdatedAt: String(entry.flagUpdatedAt || ''),
-    flaggedBy: String(entry.flaggedBy || '')
+    flaggedBy: String(entry.flaggedBy || ''),
+    keepOpen: Boolean(entry.keepOpen),
+    keepOpenUpdatedAt: String(entry.keepOpenUpdatedAt || ''),
+    keepOpenBy: String(entry.keepOpenBy || '')
   };
 }
 
@@ -1051,11 +1104,41 @@ function setRowFlagState(trackingKey, flagged, { updatedAt = '', flaggedBy = '',
   const norm = String(trackingKey || '').trim().toLowerCase();
   if (!norm) return null;
   if (!rowFlagsStore || typeof rowFlagsStore !== 'object') rowFlagsStore = {};
+  const prev = getRowFlagState(norm);
   const ts = updatedAt || new Date().toISOString();
   const next = {
+    ...prev,
     flagged: Boolean(flagged),
     flagUpdatedAt: ts,
     flaggedBy: String(flaggedBy || (agentIdentity && agentIdentity.agentName) || 'Agent').trim()
+  };
+  rowFlagsStore[norm] = next;
+  if (persist) {
+    saveRowFlagsStore();
+    if (typeof scheduleAgentPrivateStateSnapshot === 'function') {
+      scheduleAgentPrivateStateSnapshot();
+    }
+  }
+  return next;
+}
+
+function isRowKeepOpen(trackingKey) {
+  const norm = String(trackingKey || '').trim().toLowerCase();
+  if (!norm) return false;
+  return Boolean(getRowFlagState(norm).keepOpen);
+}
+
+function setRowKeepOpenState(trackingKey, keepOpen, { updatedAt = '', keepOpenBy = '', persist = true } = {}) {
+  const norm = String(trackingKey || '').trim().toLowerCase();
+  if (!norm) return null;
+  if (!rowFlagsStore || typeof rowFlagsStore !== 'object') rowFlagsStore = {};
+  const prev = getRowFlagState(norm);
+  const ts = updatedAt || new Date().toISOString();
+  const next = {
+    ...prev,
+    keepOpen: Boolean(keepOpen),
+    keepOpenUpdatedAt: ts,
+    keepOpenBy: String(keepOpenBy || (agentIdentity && agentIdentity.agentName) || 'Agent').trim()
   };
   rowFlagsStore[norm] = next;
   if (persist) {
@@ -1720,6 +1803,9 @@ const inverseListLabel = document.getElementById('inverseListLabel');
 const btnToggleFlaggedOnly = document.getElementById('btnToggleFlaggedOnly');
 const flaggedOnlyLabel = document.getElementById('flaggedOnlyLabel');
 const chkKeepNewRequestOnEnter = document.getElementById('chkKeepNewRequestOnEnter');
+const btnDockToggleKeepOpen = document.getElementById('btnDockToggleKeepOpen');
+const chkModalKeepOpen = document.getElementById('chkModalKeepOpen');
+const btnTicketToggleKeepOpen = document.getElementById('btnTicketToggleKeepOpen');
 const searchInput = document.getElementById('searchInput');
 const searchScopeHint = document.getElementById('searchScopeHint');
 const btnClearSortFilter = document.getElementById('btnClearSortFilter');
@@ -2946,7 +3032,7 @@ if (typeof document !== 'undefined') {
 }
 
 // --- 9. APP VERSION, MULTI-TAB INSTANCE LOCKING, CHROME CHECK & PWA SERVICE WORKER ---
-const APP_VERSION = 'v1.25.2';
+const APP_VERSION = 'v1.26.0';
 
 function syncAppVersionDOM() {
   if (typeof document === 'undefined') return;

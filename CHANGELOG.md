@@ -8,7 +8,20 @@ This document records the version release history, major feature rollouts, bug f
 
 ## Version Release History
 
-### `v1.25.2` (Current — `main`)
+### `v1.26.0` (Current — `main`)
+- **⏱️ Overdue `> 10 Days` Auto-Close & Explicit `🔓 Keep Open` Override (`js/core-ui.js`, `js/rollover.js`, `js/tracker-table.js`, `js/request-editors.js`, `js/backups-state.js`, `index.html`, `css/styles.css`)**:
+  - Extended `evaluateRequestOverdueMetrics()` (`SMART_OVERDUE_AUTO_CLOSE_DAYS = 10`) to compute `overdueDays` across aging past the 5-day SLA, explicit `Overdue` dates, or 7th+ carry dates. Unfinished requests Overdue for **more than 10 days** automatically transition to **`Closed`** during Rollover/Sync (with an audit note `[MM-DD-YYYY hh:mm AM/PM] Auto-closed after X days Overdue (>10d)` and a dedicated **`Auto-Closing (>10 Days Overdue — Check "Keep Open" to Retain)`** preview section) unless **`🔓 Keep Open`** is explicitly checked.
+  - Added unchecked-by-default **`🔓 Keep Open`** controls in the Bottom Dock header (`#btnDockToggleKeepOpen`), Popup Modal (`#chkModalKeepOpen`), Ticket Details (`#btnTicketToggleKeepOpen`), and Rollover preview (`.chk-rollover-keep-open`), persisted per-request via `rowFlagsStore`, `_State/`, workspace `.json` configs, and hidden `TrackerConfig` (`rowFlagsJson`)—always resetting to unchecked after every new-request save.
+  - Added `'Closed'` to `DEFAULT_STATUSES`, `mergeRequiredOperationalStatuses()`, and `#dockStatus` / `#fStatus` / `#batchStatusSelect`.
+- **🖱️ Keep Request Fields on Save Button Click & Enter (`index.html`, `js/request-editors.js`)**:
+  - Updated **`Keep Request Fields on New Save`** (`#chkKeepNewRequestOnEnter`) so saving a new request either by clicking **`Save`** OR pressing **`Enter`** keeps form fields populated until **`＋ Clear / New`** is clicked (preserving focus restore on `Enter` submits and resetting `Keep Open` back to unchecked between requests).
+- **🤝 Shared Claim Badges, Teammate Status Updates & On-Access Closure Sync (`js/shared-queue.js`, `js/tracker-table.js`, `js/request-editors.js`, `css/styles.css`)**:
+  - Added `readPeerRequestActivityFromTeamRoot()` and `getPeerActivityForItem()` in [`js/shared-queue.js`](js/shared-queue.js) scanning peer `_ViewOnly_JSON/mirror_*.json` files and `_SharedQueue/` active claims to show **`🤝 Claimed by <Name>`**, **`🔄 <Name>: <Status>`**, and **`✅ Closed by <Name>`** pills in the table and a **Team Activity** banner (`✓ Close Here`) inside `#ticketDetailsModal`.
+  - When the user directly opens/accesses an active request (Bottom Dock click, Edit modal, or Ticket Details) that a teammate already marked closed/complete on a same-or-newer daily tab, prompts **"Closed by &lt;Name&gt; — Would you like to close it here too?"** (never interrupting background sync or passive table views).
+- **📖 Docs & PWA Cache Bump**:
+  - Updated [`USER_MANUAL.md`](USER_MANUAL.md), `#userManualModal`, [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md), incremented `CACHE_NAME` to `'tracker-ui-v75'` in [`sw.js`](sw.js), and synced `v1.26.0` across [`index.html`](index.html), [`js/core-ui.js`](js/core-ui.js), and [`package.json`](package.json).
+
+### `v1.25.2` (`main`)
 - **📖 Comprehensive User Manual Update (`USER_MANUAL.md`, `index.html` `#userManualModal`)**:
   - Updated both [`USER_MANUAL.md`](USER_MANUAL.md) and the interactive in-app **User Manual & Reference Guide (`#userManualModal`)** from `v1.19.2` to `v1.25.2`:
     - Documented the split **`🛠️ Tools ▾`** and **`⚙️ Setup ▾`** menus, custom **Color Themes** & **Accent Color** palettes, **`Keep Request Fields on Enter Save`**, **Agent Identity** (`TrackerConfig` + first-connect onboarding), and **Team Root Auto-Scaffolding**.

@@ -10,6 +10,8 @@ let sharedQueueResolvedSourceInfo = { sourceType: '', folderName: '' };
 let sharedQueueDiscoveredMismatchLedger = null;
 let sharedQueueLastBackgroundRefreshMs = 0;
 let sharedQueueSelectedAgentKey = 'all';
+let peerRequestActivityMap = new Map();
+const dismissedPeerClosePrompts = new Set();
 
 function getEffectiveActiveLedgerId() {
   const prof = typeof getActiveTrackerProfile === 'function' ? getActiveTrackerProfile() : null;
@@ -262,7 +264,8 @@ function extractMirrorRecordsFromWorkbook(wb) {
         const entryEv = evaluateRequestOverdueMetrics(
           entries.filter(x => parseDateTab(x.sheetName) <= parseDateTab(e.sheetName)),
           e.sheetName,
-          e.status
+          e.status,
+          trackingUuid
         );
         entryOverdue = Boolean(
           (typeof isCompletedStatus !== 'function' || !isCompletedStatus(e.status)) &&
@@ -293,7 +296,7 @@ function extractMirrorRecordsFromWorkbook(wb) {
     let overdueInfo = { isOverdue: false, reason: '' };
     const latestCompleted = typeof isCompletedStatus === 'function' && isCompletedStatus(latest.status);
     if (!latestCompleted && typeof evaluateRequestOverdueMetrics === 'function') {
-      const ev = evaluateRequestOverdueMetrics(entries, latest.sheetName, latest.status);
+      const ev = evaluateRequestOverdueMetrics(entries, latest.sheetName, latest.status, trackingUuid);
       const isStatusOvd = typeof isOverdueStatus === 'function' && isOverdueStatus(latest.status);
       const isOvd = Boolean(isStatusOvd || (ev && ev.qualifiesForAutoOverdue));
       let reason = '';
@@ -916,6 +919,235 @@ async function scanSharedQueueState() {
 // --- BIDIRECTIONAL LEDGER OVERLAYS, FLAGS & NOTES SYNC (_Ledger/ & shared-queue.json) ---
 let overlayNoteSyncInFlight = false;
 
+function serializePeerActivitySnapshot(mapObj) {
+  if (!(mapObj instanceof Map)) return '';
+  const pairs = [];
+  Array.from(mapObj.keys()).sort().forEach(k => {
+    const v = mapObj.get(k);
+    pairs.push([k, v && v.claimedBy ? v.claimedBy.agentUuid : '', v && v.latestPeer ? `${v.latestPeer.agentUuid}:${v.latestPeer.status}:${v.latestPeer.lastSeenDate}` : '', v && v.closedPeer ? `${v.closedPeer.agentUuid}:${v.closedPeer.status}:${v.closedPeer.lastSeenDate}` : '']);
+  });
+  return JSON.stringify(pairs);
+}
+
+async function readPeerRequestActivityFromTeamRoot(queueItems = null) {
+  const prevSig = serializePeerActivitySnapshot(peerRequestActivityMap);
+  const nextMap = new Map();
+  const activeLedgerId = getEffectiveActiveLedgerId();
+  const wbOwner = (typeof workbook !== 'undefined' && workbook && typeof workingFileHandle !== 'undefined' && workingFileHandle && typeof resolveActiveWorkbookOwnerIdentity === 'function')
+    ? resolveActiveWorkbookOwnerIdentity()
+    : null;
+  const currentOwnerUuid = String((wbOwner && wbOwner.agentUuid) || (agentIdentity && agentIdentity.agentUuid) || '').trim().toLowerCase();
+  const currentWorkbookSlug = (typeof workingFileHandle !== 'undefined' && workingFileHandle && workingFileHandle.name)
+    ? buildWorkbookSlug(workingFileHandle.name)
+    : '';
+
+  const ensureBucket = (tid) => {
+    let bucket = nextMap.get(tid);
+    if (!bucket) {
+      bucket = {
+        trackingUuid: tid,
+        claimedBy: null,
+        peers: [],
+        latestPeer: null,
+        closedPeer: null
+      };
+      nextMap.set(tid, bucket);
+    }
+    return bucket;
+  };
+
+  // 1. Scan peer _ViewOnly_JSON/mirror_*.json snapshots
+  const mirrorsDir = await resolveJsonMirrorsDirHandle({ create: false });
+  if (mirrorsDir) {
+    try {
+      for await (const entry of mirrorsDir.values()) {
+        if (entry.kind !== 'file' || !/^mirror_.*\.json$/i.test(entry.name)) continue;
+        try {
+          const parsed = JSON.parse(await (await entry.getFile()).text());
+          if (!parsed || parsed.schemaVersion !== 'trackerui.mirror.v1') continue;
+          const docLedgerId = String(parsed.ledgerId || '').trim().toLowerCase();
+          if (activeLedgerId && docLedgerId && docLedgerId !== activeLedgerId) continue;
+
+          const docAgent = parsed.agent && typeof parsed.agent === 'object' ? parsed.agent : {};
+          const docWb = parsed.workbook && typeof parsed.workbook === 'object' ? parsed.workbook : {};
+          const docOwnerUuid = String(docAgent.agentUuid || '').trim().toLowerCase();
+          const docWbSlug = String(docWb.workbookSlug || buildWorkbookSlug(docWb.fileName || '')).trim().toLowerCase();
+
+          // Skip active workbook's own mirror
+          if (currentOwnerUuid && currentWorkbookSlug && docOwnerUuid === currentOwnerUuid && docWbSlug === currentWorkbookSlug) {
+            continue;
+          }
+
+          const peerAgentName = String(docAgent.agentName || '').trim() || 'Teammate';
+          const peerWbName = String(docWb.fileName || '').trim();
+          const peerProfileName = String(docWb.profileName || '').trim();
+          const exportedAt = String(parsed.exportedAt || '').trim();
+          const recs = Array.isArray(parsed.records) ? parsed.records : [];
+
+          recs.forEach(rec => {
+            const tid = String((rec && rec.trackingUuid) || '').trim().toLowerCase();
+            if (!tid) return;
+            const st = String(rec.status || '').trim();
+            if (!st) return;
+            const lastSeenDate = String(rec.lastSeenDate || rec.latestSheetName || '').trim();
+            const isComp = typeof isCompletedStatus === 'function'
+              ? isCompletedStatus(st)
+              : /^(complete|completed|closed|resolved|done|cancel)/i.test(st);
+            const bucket = ensureBucket(tid);
+            bucket.peers.push({
+              agentUuid: docOwnerUuid,
+              agentName: peerAgentName,
+              workbookFileName: peerWbName,
+              profileName: peerProfileName,
+              status: st,
+              isCompleted: isComp,
+              lastSeenDate,
+              exportedAt: String(rec.lastAccessedAt || exportedAt || '')
+            });
+          });
+        } catch (_) { /* skip malformed mirror */ }
+      }
+    } catch (_) { /* ignore unreadable mirrors dir */ }
+  }
+
+  // 2. Gather active winning claims from supplied queueItems, cached modal entries, or lightweight _SharedQueue scan
+  const sqEntries = (Array.isArray(queueItems) && queueItems.length > 0)
+    ? queueItems
+    : (Array.isArray(sharedQueueModalEntries) && sharedQueueModalEntries.length > 0 ? sharedQueueModalEntries : null);
+
+  if (sqEntries) {
+    sqEntries.forEach(it => {
+      if (!it || !it.trackingUuid || !it.winningClaim || it.winningClaim.claimState !== 'claimed') return;
+      const tid = String(it.trackingUuid).trim().toLowerCase();
+      const bucket = ensureBucket(tid);
+      bucket.claimedBy = {
+        agentUuid: String(it.winningClaim.agentUuid || '').trim().toLowerCase(),
+        agentName: String(it.winningClaim.agentName || '').trim() || 'Teammate',
+        claimedAt: String(it.winningClaim.claimedAt || '')
+      };
+    });
+  } else {
+    const sqDir = await resolveSharedQueueDirHandle({ create: false });
+    if (sqDir) {
+      try {
+        const claimsByTid = new Map();
+        try {
+          const snapFh = await sqDir.getFileHandle('shared-queue.json', { create: false });
+          const snapParsed = JSON.parse(await (await snapFh.getFile()).text());
+          const rawList = Array.isArray(snapParsed && snapParsed.items) ? snapParsed.items : [];
+          rawList.forEach(it => {
+            if (it && it.trackingUuid && it.winningClaim && it.winningClaim.claimState === 'claimed' && it.winningClaim.agentUuid) {
+              const tid = String(it.trackingUuid).trim().toLowerCase();
+              const itLid = String(it.ledgerId || '').trim().toLowerCase();
+              if (activeLedgerId && itLid && itLid !== activeLedgerId) return;
+              claimsByTid.set(tid, { ...it.winningClaim, trackingUuid: tid });
+            }
+          });
+        } catch (_) { /* no snapshot */ }
+
+        try {
+          const claimsDir = await sqDir.getDirectoryHandle('claims', { create: false });
+          for await (const entry of claimsDir.values()) {
+            if (entry.kind !== 'file' || !entry.name.toLowerCase().endsWith('.json')) continue;
+            try {
+              const c = JSON.parse(await (await entry.getFile()).text());
+              if (!c || c.schemaVersion !== 'trackerui.queue.claim.v1' || !c.trackingUuid) continue;
+              const cLid = String(c.ledgerId || '').trim().toLowerCase();
+              if (activeLedgerId && cLid && cLid !== activeLedgerId) continue;
+              const tid = String(c.trackingUuid).trim().toLowerCase();
+              const prev = claimsByTid.get(tid);
+              const tNew = Date.parse(c.claimedAt || '') || 0;
+              const tOld = Date.parse((prev && prev.claimedAt) || '') || 0;
+              if (!prev || tNew >= tOld) {
+                claimsByTid.set(tid, c);
+              }
+            } catch (_) { /* skip malformed claim */ }
+          }
+        } catch (_) { /* no claims dir */ }
+
+        claimsByTid.forEach((c, tid) => {
+          if (c && String(c.claimState || '').toLowerCase() === 'claimed' && c.agentUuid) {
+            const bucket = ensureBucket(tid);
+            bucket.claimedBy = {
+              agentUuid: String(c.agentUuid || '').trim().toLowerCase(),
+              agentName: String(c.agentName || '').trim() || 'Teammate',
+              claimedAt: String(c.claimedAt || '')
+            };
+          }
+        });
+      } catch (_) { /* ignore unreadable _SharedQueue */ }
+    }
+  }
+
+  // Sort peer records newest-first so latestPeer & closedPeer resolve deterministically
+  const sortByPeerRecency = (a, b) => {
+    const dA = a.lastSeenDate ? (parseDateTab(a.lastSeenDate) || 0) : 0;
+    const dB = b.lastSeenDate ? (parseDateTab(b.lastSeenDate) || 0) : 0;
+    if (dB !== dA) return dB - dA;
+    return (Date.parse(b.exportedAt || '') || 0) - (Date.parse(a.exportedAt || '') || 0);
+  };
+
+  nextMap.forEach(bucket => {
+    bucket.peers.sort(sortByPeerRecency);
+    bucket.latestPeer = bucket.peers[0] || null;
+    bucket.closedPeer = bucket.peers.find(p => p.isCompleted) || null;
+  });
+
+  peerRequestActivityMap = nextMap;
+  const nextSig = serializePeerActivitySnapshot(peerRequestActivityMap);
+  return {
+    changed: nextSig !== prevSig,
+    count: peerRequestActivityMap.size
+  };
+}
+
+function getPeerActivityForItem(item) {
+  if (!item || !item.key || !(peerRequestActivityMap instanceof Map)) return null;
+  const normKey = String(item.key).trim().toLowerCase();
+  const entry = peerRequestActivityMap.get(normKey);
+  if (!entry) return null;
+
+  const wbOwner = (typeof workbook !== 'undefined' && workbook && typeof workingFileHandle !== 'undefined' && workingFileHandle && typeof resolveActiveWorkbookOwnerIdentity === 'function')
+    ? resolveActiveWorkbookOwnerIdentity()
+    : null;
+  const currentOwnerUuid = String((wbOwner && wbOwner.agentUuid) || (agentIdentity && agentIdentity.agentUuid) || '').trim().toLowerCase();
+
+  const claimedByOther = (entry.claimedBy && entry.claimedBy.agentUuid && entry.claimedBy.agentUuid !== currentOwnerUuid)
+    ? entry.claimedBy
+    : null;
+
+  const localStatus = (typeof getEffectiveItemStatus === 'function' ? getEffectiveItemStatus(item) : item.status) || '';
+  const localCompleted = typeof isCompletedStatus === 'function' ? isCompletedStatus(localStatus) : false;
+
+  // Find latest local tab date for this key so reopened newer tabs aren't nagged by older peer closures
+  let latestLocalTabTime = item.sheetName ? (parseDateTab(item.sheetName) || 0) : 0;
+  if (typeof allRows !== 'undefined' && Array.isArray(allRows)) {
+    allRows.forEach(r => {
+      if (r && r.key && r.key.trim().toLowerCase() === normKey && r.sheetName) {
+        const t = parseDateTab(r.sheetName) || 0;
+        if (t > latestLocalTabTime) latestLocalTabTime = t;
+      }
+    });
+  }
+
+  let closedByPeer = null;
+  if (!localCompleted && entry.closedPeer) {
+    const peerClosedTime = entry.closedPeer.lastSeenDate ? (parseDateTab(entry.closedPeer.lastSeenDate) || 0) : 0;
+    if (!peerClosedTime || !latestLocalTabTime || peerClosedTime >= latestLocalTabTime) {
+      closedByPeer = entry.closedPeer;
+    }
+  }
+
+  const peerStatusEntry = entry.latestPeer || null;
+  if (!claimedByOther && !peerStatusEntry && !closedByPeer) return null;
+  return {
+    claimedByOther,
+    peerStatusEntry,
+    closedByPeer,
+    peers: entry.peers || []
+  };
+}
+
 function normalizeOverlayNoteEntry(rawNote, fallbackActorName = 'Coordinator', fallbackActorUuid = '', fallbackTs = '') {
   if (!rawNote) return null;
   if (typeof rawNote === 'string') {
@@ -1268,11 +1500,13 @@ async function syncLedgerOverlaysAndBidirectionalNotes({ queueItems = null, appl
       }
     }
 
-    if ((overlayCacheChanged || updatedFlags > 0 || mergedNotesCount > 0) && typeof renderList === 'function' && typeof workbook !== 'undefined' && workbook) {
+    const peerSyncRes = await readPeerRequestActivityFromTeamRoot(queueItems).catch(() => ({ changed: false }));
+
+    if ((overlayCacheChanged || updatedFlags > 0 || mergedNotesCount > 0 || (peerSyncRes && peerSyncRes.changed)) && typeof renderList === 'function' && typeof workbook !== 'undefined' && workbook) {
       renderList();
       if (typeof syncDockFlagButtonUI === 'function') syncDockFlagButtonUI();
     }
-    return { updatedFlags, mergedNotesCount };
+    return { updatedFlags, mergedNotesCount, peerActivityChanged: Boolean(peerSyncRes && peerSyncRes.changed) };
   } finally {
     overlayNoteSyncInFlight = false;
   }

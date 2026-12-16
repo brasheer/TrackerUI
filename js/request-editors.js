@@ -1582,6 +1582,8 @@ const DOCK_NEW_DRAFT_STORAGE_KEY = 'trackerui_dock_new_draft_v1';
 let dockDraftSaveTimer = null;
 let lastRetainedEnterSaveSignature = '';
 let pendingNewDockFlagged = false;
+let pendingNewDockKeepOpen = false;
+let peerClosePromptInFlight = false;
 let lastEnterSubmitMeta = { scope: '', at: 0, focusId: '', customCol: '' };
 
 function computeDraftContentSignature(snap) {
@@ -1660,11 +1662,149 @@ if (typeof chkKeepNewRequestOnEnter !== 'undefined' && chkKeepNewRequestOnEnter)
     }
     showToast(
       keepNewRequestOnEnter
-        ? 'Enter on New Request will save without clearing form fields.'
-        : 'Enter on New Request will save and reset the form.',
+        ? 'Saving a New Request (Enter or Save button) will keep form fields.'
+        : 'Saving a New Request will reset form fields.',
       'info'
     );
   });
+}
+
+function syncDockKeepOpenButtonUI() {
+  if (typeof btnDockToggleKeepOpen === 'undefined' || !btnDockToggleKeepOpen) return;
+  const activeKey = dockEditingTarget && dockEditingTarget.key ? dockEditingTarget.key : '';
+  const keptOpen = activeKey
+    ? (typeof isRowKeepOpen === 'function' && isRowKeepOpen(activeKey))
+    : Boolean(pendingNewDockKeepOpen);
+  btnDockToggleKeepOpen.classList.toggle('is-keep-open', keptOpen);
+  btnDockToggleKeepOpen.setAttribute('aria-pressed', String(keptOpen));
+  btnDockToggleKeepOpen.textContent = keptOpen ? '🔓 Keeping Open' : '🔓 Keep Open';
+}
+
+function syncTicketDetailsKeepOpenButtonUI() {
+  if (typeof btnTicketToggleKeepOpen === 'undefined' || !btnTicketToggleKeepOpen || !activeTicketDetailsTarget) return;
+  const keptOpen = typeof isRowKeepOpen === 'function' && isRowKeepOpen(activeTicketDetailsTarget.key);
+  btnTicketToggleKeepOpen.classList.toggle('is-keep-open', keptOpen);
+  btnTicketToggleKeepOpen.setAttribute('aria-pressed', String(keptOpen));
+  btnTicketToggleKeepOpen.textContent = keptOpen ? '🔓 Keeping Open' : '🔓 Keep Open';
+}
+
+async function closeRequestHereFromPeer(seedItem, closedPeer) {
+  if (!seedItem || !seedItem.key || !closedPeer || !workbook) return false;
+  const normKey = String(seedItem.key).trim().toLowerCase();
+  const seedTime = seedItem.sheetName ? (parseDateTab(seedItem.sheetName) || 0) : 0;
+  const targetClosedStatus = typeof resolveAutoClosedStatusLabel === 'function'
+    ? resolveAutoClosedStatusLabel()
+    : 'Closed';
+  const stamp = typeof formatCurrentTimestampPrefix === 'function'
+    ? formatCurrentTimestampPrefix()
+    : `[${getTodayFormatted()}]`;
+  const peerWho = closedPeer.agentName || 'Teammate';
+  const peerSt = closedPeer.status || 'Closed';
+  const closureNote = `${stamp} Closed here (marked ${peerSt} by ${peerWho})`;
+
+  const candidateRows = allRows
+    .filter(r => {
+      if (!r || !r.key || r.key.trim().toLowerCase() !== normKey) return false;
+      const st = typeof getEffectiveItemStatus === 'function' ? getEffectiveItemStatus(r) : r.status;
+      if (typeof isCompletedStatus === 'function' && isCompletedStatus(st)) return false;
+      const rt = r.sheetName ? (parseDateTab(r.sheetName) || 0) : 0;
+      return r.sheetName === seedItem.sheetName || !seedTime || !rt || rt >= seedTime;
+    })
+    .sort((a, b) => (parseDateTab(a.sheetName) || 0) - (parseDateTab(b.sheetName) || 0));
+
+  if (candidateRows.length === 0) return false;
+  if (typeof ensureStatusOptionExists === 'function') {
+    ensureStatusOptionExists(targetClosedStatus);
+  }
+
+  let updatedCount = 0;
+  candidateRows.forEach((entry, idx) => {
+    const ws = workbook.getWorksheet(entry.sheetName);
+    if (!ws) return;
+    const colMap = getWorksheetColumnMap(ws);
+    const excelRow = ws.getRow(entry.rowNumber);
+    const isLatestEntry = idx === candidateRows.length - 1;
+    let nextNotes = String(entry.notes || '').trim();
+    if (isLatestEntry && !nextNotes.toLowerCase().includes(closureNote.toLowerCase())) {
+      nextNotes = nextNotes ? `${nextNotes}\n${closureNote}` : closureNote;
+    }
+    const nextCustom = entry.customValues ? { ...entry.customValues } : null;
+    if (nextCustom) {
+      if (colMap.statusCol) nextCustom[`col_${colMap.statusCol}`] = targetClosedStatus;
+      if (isLatestEntry && colMap.notesCol) nextCustom[`col_${colMap.notesCol}`] = nextNotes;
+    }
+    writeItemToWorksheetRow(excelRow, entry.rowNumber, {
+      ...entry,
+      status: targetClosedStatus,
+      notes: nextNotes,
+      customValues: nextCustom
+    }, colMap);
+    updatedCount++;
+  });
+
+  if (updatedCount === 0) return false;
+  const saveResult = await saveWorkbookToDisk();
+  if (saveResult || pendingPrimarySaveState) {
+    await loadWorkbookFromDisk(currentSheetName, {
+      skipStagedRecoveryCheck: true,
+      preserveStatus: saveResult === 'mirror-locked'
+    });
+    const refreshed = allRows.find(r => r.sheetName === seedItem.sheetName && r.rowNumber === seedItem.rowNumber) ||
+      allRows.find(r => r.key && r.key.trim().toLowerCase() === normKey);
+    if (refreshed && dockEditingTarget && dockEditingTarget.key && dockEditingTarget.key.toLowerCase() === normKey) {
+      loadRowIntoBottomDock(refreshed.sheetName, refreshed.rowNumber, false, { expandIfCollapsed: false, recordAccess: false });
+    }
+    if (refreshed && ticketDetailsModal && ticketDetailsModal.classList.contains('open') && activeTicketDetailsTarget && activeTicketDetailsTarget.key.toLowerCase() === normKey) {
+      activeTicketDetailsTarget = { sheetName: refreshed.sheetName, rowNumber: refreshed.rowNumber, key: refreshed.key };
+      renderTicketDetailsModal(refreshed);
+    }
+    if (refreshed && editModal && editModal.classList.contains('open') && editingTarget && editingTarget.key.toLowerCase() === normKey) {
+      if (fStatus) fStatus.value = ensureStatusOptionExists(refreshed.status);
+      if (fNotes) fNotes.value = refreshed.notes || '';
+    }
+    showToast(`Closed request here (synced from ${peerWho}).`, 'success');
+    return true;
+  }
+  return false;
+}
+
+async function maybePromptPeerClosedOnRequestAccess(item) {
+  if (!item || !item.key || peerClosePromptInFlight) return;
+  if (typeof isLockedByOtherTab !== 'undefined' && isLockedByOtherTab) return;
+  const wbOwner = (typeof workbook !== 'undefined' && workbook && typeof workingFileHandle !== 'undefined' && workingFileHandle && typeof resolveActiveWorkbookOwnerIdentity === 'function')
+    ? resolveActiveWorkbookOwnerIdentity()
+    : null;
+  if (wbOwner && wbOwner.isForeignWorkbook) return;
+  const peerAct = typeof getPeerActivityForItem === 'function' ? getPeerActivityForItem(item) : null;
+  if (!peerAct || !peerAct.closedByPeer) return;
+
+  const normKey = String(item.key).trim().toLowerCase();
+  const cp = peerAct.closedByPeer;
+  const promptSig = `${normKey}::${cp.agentUuid || cp.agentName}::${cp.status}::${cp.lastSeenDate}`;
+  if (typeof dismissedPeerClosePrompts !== 'undefined' && dismissedPeerClosePrompts.has(promptSig)) return;
+
+  peerClosePromptInFlight = true;
+  try {
+    const peerName = cp.agentName || 'Teammate';
+    const dateSuffix = cp.lastSeenDate ? ` on ${cp.lastSeenDate}` : '';
+    const ok = await showModalConfirm({
+      title: 'Request Closed in Teammate Tracker',
+      badge: `Closed by ${peerName}`,
+      message:
+        `Closed by ${peerName} (${cp.status}${dateSuffix}).\n\n` +
+        `Would you like to close it here too?`,
+      confirmText: '✓ Close Here',
+      cancelText: 'Keep Open Here'
+    });
+    if (typeof dismissedPeerClosePrompts !== 'undefined') {
+      dismissedPeerClosePrompts.add(promptSig);
+    }
+    if (ok) {
+      await closeRequestHereFromPeer(item, cp);
+    }
+  } finally {
+    peerClosePromptInFlight = false;
+  }
 }
 
 function syncDockFlagButtonUI() {
@@ -1979,6 +2119,7 @@ function setBottomDockNewMode(focusInput = false, { restoreSavedDraft = false, c
   dockEditingTarget = null;
   lastRetainedEnterSaveSignature = '';
   pendingNewDockFlagged = false;
+  pendingNewDockKeepOpen = false;
   if (!bottomEditorDock) return;
 
   if (clearDraft) {
@@ -2046,6 +2187,7 @@ function setBottomDockNewMode(focusInput = false, { restoreSavedDraft = false, c
 
   syncDockDraftIndicatorsUI();
   syncDockFlagButtonUI();
+  syncDockKeepOpenButtonUI();
 
   if (listBody) {
     listBody.querySelectorAll('tr.active-editing-row').forEach(tr => tr.classList.remove('active-editing-row'));
@@ -2131,6 +2273,7 @@ function loadRowIntoBottomDock(sheetName, rowNumber, focusInput = false, { expan
 
   syncDockDraftIndicatorsUI();
   syncDockFlagButtonUI();
+  syncDockKeepOpenButtonUI();
 
   if (listBody) {
     listBody.querySelectorAll('tr').forEach(tr => {
@@ -2141,6 +2284,9 @@ function loadRowIntoBottomDock(sheetName, rowNumber, focusInput = false, { expan
 
   if (focusInput) {
     setTimeout(() => focusFirstEditorInput('dock'), 30);
+  }
+  if (recordAccess) {
+    setTimeout(() => maybePromptPeerClosedOnRequestAccess(item), 50);
   }
 }
 
@@ -2228,6 +2374,9 @@ async function openNewRequestModal() {
   if (typeof chkModalFlagged !== 'undefined' && chkModalFlagged) {
     chkModalFlagged.checked = false;
   }
+  if (typeof chkModalKeepOpen !== 'undefined' && chkModalKeepOpen) {
+    chkModalKeepOpen.checked = false;
+  }
   const defaultSt = getDefaultStatus();
   ensureStatusOptionExists(defaultSt);
   fStatus.value = defaultSt;
@@ -2254,6 +2403,9 @@ function openEditModal(sheetName, rowNumber) {
   editingTarget = { sheetName, rowNumber, key: item.key };
   if (typeof chkModalFlagged !== 'undefined' && chkModalFlagged) {
     chkModalFlagged.checked = Boolean(typeof isRowFlagged === 'function' && isRowFlagged(item.key));
+  }
+  if (typeof chkModalKeepOpen !== 'undefined' && chkModalKeepOpen) {
+    chkModalKeepOpen.checked = Boolean(typeof isRowKeepOpen === 'function' && isRowKeepOpen(item.key));
   }
   document.getElementById('modalTitle').textContent = `Edit Request (${sheetName} • Row ${rowNumber})`;
   const modalKeyEl = document.getElementById('modalKeyDisplay');
@@ -2282,6 +2434,7 @@ function openEditModal(sheetName, rowNumber) {
   }
 
   editModal.classList.add('open');
+  setTimeout(() => maybePromptPeerClosedOnRequestAccess(item), 50);
 }
 
 document.getElementById('btnCancelModal').addEventListener('click', () => {
@@ -2467,6 +2620,17 @@ async function saveRequestToWorkbook(targetInfo, formValues, { preserveDockFormS
       }
     }
   }
+  if (typeof formValues.keepOpen === 'boolean' && typeof setRowKeepOpenState === 'function') {
+    const prevKeepOpen = typeof isRowKeepOpen === 'function' ? isRowKeepOpen(trackingKey) : false;
+    if (!targetInfo || formValues.keepOpen !== prevKeepOpen) {
+      if (formValues.keepOpen || targetInfo) {
+        setRowKeepOpenState(trackingKey, formValues.keepOpen, {
+          keepOpenBy: (agentIdentity && agentIdentity.agentName) || 'Agent',
+          persist: true
+        });
+      }
+    }
+  }
 
   const colMap = getWorksheetColumnMap(worksheet);
   worksheet.getColumn(colMap.trackingCol).hidden = true;
@@ -2566,16 +2730,25 @@ async function saveRequestToWorkbook(targetInfo, formValues, { preserveDockFormS
 document.getElementById('entryForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const wasEditingModal = Boolean(editingTarget);
-  const keepFieldsOnEnter = Boolean(!wasEditingModal && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter && isRecentEnterSubmit('modal'));
+  const wasEnterSubmit = isRecentEnterSubmit('modal');
+  const keepFieldsOnSave = Boolean(!wasEditingModal && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter);
   const payload = readFormPayloadFromScope('modal');
   if (typeof chkModalFlagged !== 'undefined' && chkModalFlagged) {
     payload.flagged = Boolean(chkModalFlagged.checked);
   }
-  const ok = await saveRequestToWorkbook(editingTarget, payload, { preserveDockFormState: keepFieldsOnEnter });
+  if (typeof chkModalKeepOpen !== 'undefined' && chkModalKeepOpen) {
+    payload.keepOpen = Boolean(chkModalKeepOpen.checked);
+  }
+  const ok = await saveRequestToWorkbook(editingTarget, payload, { preserveDockFormState: keepFieldsOnSave });
   if (ok || pendingPrimarySaveState) {
-    if (keepFieldsOnEnter) {
+    if (keepFieldsOnSave) {
+      if (typeof chkModalKeepOpen !== 'undefined' && chkModalKeepOpen) {
+        chkModalKeepOpen.checked = false;
+      }
       lastEnterSubmitMeta = { scope: '', at: 0, focusId: lastEnterSubmitMeta.focusId, customCol: lastEnterSubmitMeta.customCol };
-      restoreEnterSubmitFocus(document.getElementById('entryForm'));
+      if (wasEnterSubmit) {
+        restoreEnterSubmitFocus(document.getElementById('entryForm'));
+      }
       showToast('New request saved to tracker (fields kept).', 'success');
     } else {
       editModal.classList.remove('open');
@@ -2587,26 +2760,32 @@ if (dockEntryForm) {
   dockEntryForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const wasEditing = Boolean(dockEditingTarget);
-    const keepFieldsOnEnter = Boolean(!wasEditing && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter && isRecentEnterSubmit('dock'));
-    const retainedSnap = keepFieldsOnEnter ? readNewDockDraftSnapshot() : null;
+    const wasEnterSubmit = isRecentEnterSubmit('dock');
+    const keepFieldsOnSave = Boolean(!wasEditing && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter);
+    const retainedSnap = keepFieldsOnSave ? readNewDockDraftSnapshot() : null;
     const retainedFlagged = pendingNewDockFlagged;
     const payload = readFormPayloadFromScope('dock');
     if (!wasEditing) {
       payload.flagged = Boolean(pendingNewDockFlagged);
+      payload.keepOpen = Boolean(pendingNewDockKeepOpen);
     }
-    const ok = await saveRequestToWorkbook(dockEditingTarget, payload, { preserveDockFormState: keepFieldsOnEnter });
+    const ok = await saveRequestToWorkbook(dockEditingTarget, payload, { preserveDockFormState: keepFieldsOnSave });
     if (ok) {
       if (!wasEditing) {
         clearSavedNewDockDraft();
-        if (keepFieldsOnEnter && retainedSnap) {
+        if (keepFieldsOnSave && retainedSnap) {
           dockEditingTarget = null;
           applySavedDraftToBottomDock(retainedSnap);
           pendingNewDockFlagged = retainedFlagged;
+          pendingNewDockKeepOpen = false;
           lastRetainedEnterSaveSignature = computeDraftContentSignature(retainedSnap);
           syncDockDraftIndicatorsUI();
           syncDockFlagButtonUI();
+          syncDockKeepOpenButtonUI();
           lastEnterSubmitMeta = { scope: '', at: 0, focusId: lastEnterSubmitMeta.focusId, customCol: lastEnterSubmitMeta.customCol };
-          restoreEnterSubmitFocus(dockEntryForm);
+          if (wasEnterSubmit) {
+            restoreEnterSubmitFocus(dockEntryForm);
+          }
           showToast('New request saved to tracker (fields kept).', 'success');
         } else {
           setBottomDockNewMode(false);
@@ -2617,14 +2796,18 @@ if (dockEntryForm) {
       }
     } else if (pendingPrimarySaveState && !wasEditing) {
       clearSavedNewDockDraft();
-      if (keepFieldsOnEnter && retainedSnap) {
+      if (keepFieldsOnSave && retainedSnap) {
         dockEditingTarget = null;
         applySavedDraftToBottomDock(retainedSnap);
         pendingNewDockFlagged = retainedFlagged;
+        pendingNewDockKeepOpen = false;
         lastRetainedEnterSaveSignature = computeDraftContentSignature(retainedSnap);
         syncDockDraftIndicatorsUI();
         syncDockFlagButtonUI();
-        restoreEnterSubmitFocus(dockEntryForm);
+        syncDockKeepOpenButtonUI();
+        if (wasEnterSubmit) {
+          restoreEnterSubmitFocus(dockEntryForm);
+        }
       } else {
         setBottomDockNewMode(false);
       }
@@ -2686,6 +2869,7 @@ function openTicketDetailsModal(sheetName, rowNumber) {
     ticketQuickNoteInput.value = '';
   }
   ticketDetailsModal.classList.add('open');
+  setTimeout(() => maybePromptPeerClosedOnRequestAccess(seedItem), 50);
 }
 
 function renderTicketDetailsModal(seedItem) {
@@ -2724,6 +2908,7 @@ function renderTicketDetailsModal(seedItem) {
     ticketQuickNoteForm.style.display = hasNotesCol ? 'block' : 'none';
   }
   syncTicketDetailsFlagButtonUI();
+  syncTicketDetailsKeepOpenButtonUI();
 
   if (ticketDetailsMetaGrid) {
     if (!activeSchemaConfig.isStandardSchema && activeSchemaConfig.columns.length > 0) {
@@ -2902,6 +3087,36 @@ function renderTicketDetailsModal(seedItem) {
         });
       }
     }
+
+    const peerAct = typeof getPeerActivityForItem === 'function' ? getPeerActivityForItem(latest) : null;
+    if (peerAct) {
+      const peerBanner = document.createElement('div');
+      peerBanner.className = 'coord-overlay-banner';
+      const peerParts = [];
+      if (peerAct.claimedByOther) {
+        peerParts.push(`<span class="peer-claimed-pill">🤝 Claimed by ${escapeHtml(peerAct.claimedByOther.agentName || 'Teammate')}</span>`);
+      }
+      if (peerAct.peerStatusEntry) {
+        peerParts.push(`<span class="peer-status-pill">🔄 ${escapeHtml(peerAct.peerStatusEntry.agentName || 'Teammate')}: ${escapeHtml(peerAct.peerStatusEntry.status)} (${escapeHtml(peerAct.peerStatusEntry.lastSeenDate || 'Latest')})</span>`);
+      }
+      if (peerAct.closedByPeer) {
+        peerParts.push(`<span class="peer-closed-pill">✅ Closed by ${escapeHtml(peerAct.closedByPeer.agentName || 'Teammate')} (${escapeHtml(peerAct.closedByPeer.status)} on ${escapeHtml(peerAct.closedByPeer.lastSeenDate || '')})</span>`);
+      }
+      const closeHereBtnHtml = peerAct.closedByPeer
+        ? `<button type="button" id="btnCloseHereFromPeer" class="btn-primary btn-sm">✓ Close Here</button>`
+        : '';
+      peerBanner.innerHTML = `
+        <div class="coord-overlay-banner-left"><strong>Team Activity:</strong> ${peerParts.join(' ')}</div>
+        ${closeHereBtnHtml}
+      `;
+      ticketTimelineList.appendChild(peerBanner);
+      const closeBtn = peerBanner.querySelector('#btnCloseHereFromPeer');
+      if (closeBtn && peerAct.closedByPeer) {
+        closeBtn.addEventListener('click', () => {
+          closeRequestHereFromPeer(latest, peerAct.closedByPeer);
+        });
+      }
+    }
     history.forEach((entry, idx) => {
       const isOrigin = idx === 0;
       const isLatest = idx === history.length - 1;
@@ -2973,6 +3188,27 @@ if (typeof btnTicketToggleFlag !== 'undefined' && btnTicketToggleFlag) {
   btnTicketToggleFlag.addEventListener('click', async () => {
     if (activeTicketDetailsTarget && activeTicketDetailsTarget.key && typeof toggleRequestFlagByKey === 'function') {
       await toggleRequestFlagByKey(activeTicketDetailsTarget.key);
+    }
+  });
+}
+
+if (typeof btnDockToggleKeepOpen !== 'undefined' && btnDockToggleKeepOpen) {
+  btnDockToggleKeepOpen.addEventListener('click', async () => {
+    if (dockEditingTarget && dockEditingTarget.key) {
+      if (typeof toggleRequestKeepOpenByKey === 'function') {
+        await toggleRequestKeepOpenByKey(dockEditingTarget.key);
+      }
+    } else {
+      pendingNewDockKeepOpen = !pendingNewDockKeepOpen;
+      syncDockKeepOpenButtonUI();
+    }
+  });
+}
+
+if (typeof btnTicketToggleKeepOpen !== 'undefined' && btnTicketToggleKeepOpen) {
+  btnTicketToggleKeepOpen.addEventListener('click', async () => {
+    if (activeTicketDetailsTarget && activeTicketDetailsTarget.key && typeof toggleRequestKeepOpenByKey === 'function') {
+      await toggleRequestKeepOpenByKey(activeTicketDetailsTarget.key);
     }
   });
 }

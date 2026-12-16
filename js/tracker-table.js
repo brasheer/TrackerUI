@@ -1328,7 +1328,9 @@ function buildItemSearchHaystack(item) {
     }
   }
   const ov = getActiveCoordinatorOverlayForItem(item);
+  const peerAct = typeof getPeerActivityForItem === 'function' ? getPeerActivityForItem(item) : null;
   const flaggedWord = (typeof isRowFlagged === 'function' && isRowFlagged(item.key)) ? 'flagged' : '';
+  const keepOpenWord = (typeof isRowKeepOpen === 'function' && isRowKeepOpen(item.key)) ? 'keep open' : '';
   return [
     item.subject,
     item.ticket,
@@ -1345,9 +1347,13 @@ function buildItemSearchHaystack(item) {
     item.sheetName,
     accessedText,
     flaggedWord,
+    keepOpenWord,
     ov && Array.isArray(ov.tags) ? ov.tags.join(' ') : '',
     ov && ov.hasActiveStatusOverride ? ov.statusOverride : '',
-    ov && ov.ledgerNote ? ov.ledgerNote : ''
+    ov && ov.ledgerNote ? ov.ledgerNote : '',
+    peerAct && peerAct.claimedByOther ? `claimed ${peerAct.claimedByOther.agentName || ''}` : '',
+    peerAct && peerAct.peerStatusEntry ? `${peerAct.peerStatusEntry.agentName || ''} ${peerAct.peerStatusEntry.status || ''}` : '',
+    peerAct && peerAct.closedByPeer ? `closed ${peerAct.closedByPeer.agentName || ''} ${peerAct.closedByPeer.status || ''}` : ''
   ].join(' ').toLowerCase();
 }
 
@@ -1679,6 +1685,7 @@ function renderList() {
     const metaBarColSpan = Math.max(1, colSpan - 2);
     const keyCopyBtnHtml = copyBtnFn(item.key, 'Tracking ID');
     const rowFlagged = typeof isRowFlagged === 'function' && isRowFlagged(item.key);
+    const rowKeepOpen = typeof isRowKeepOpen === 'function' && isRowKeepOpen(item.key);
     const rowFlagTitle = rowFlagged
       ? 'Flagged for follow-up (synced with LedgerUI) — click to unflag'
       : 'Flag request for follow-up (syncs to LedgerUI)';
@@ -1690,6 +1697,17 @@ function renderList() {
     const coordOverrideBadgeHtml = (coordOv && coordOv.hasActiveStatusOverride)
       ? `<span class="coord-override-pill" title="LedgerUI Coordinator Status Override by ${escapeHtml(coordOv.statusUpdatedBy || 'Coordinator')}">📌 Coord: ${escapeHtml(coordOv.statusOverride)}</span>`
       : '';
+    const peerAct = typeof getPeerActivityForItem === 'function' ? getPeerActivityForItem(item) : null;
+    const peerClaimedHtml = (peerAct && peerAct.claimedByOther)
+      ? `<span class="peer-claimed-pill" title="Claimed in Shared Queue by ${escapeHtml(peerAct.claimedByOther.agentName || 'Teammate')}">🤝 Claimed by ${escapeHtml(peerAct.claimedByOther.agentName || 'Teammate')}</span>`
+      : '';
+    const peerClosedHtml = (peerAct && peerAct.closedByPeer)
+      ? `<span class="peer-closed-pill" title="Marked ${escapeHtml(peerAct.closedByPeer.status)} in ${escapeHtml(peerAct.closedByPeer.agentName || 'Teammate')}'s tracker (${escapeHtml(peerAct.closedByPeer.lastSeenDate || '')})">✅ Closed by ${escapeHtml(peerAct.closedByPeer.agentName || 'Teammate')}</span>`
+      : '';
+    const peerStatusHtml = (!peerClosedHtml && peerAct && peerAct.peerStatusEntry)
+      ? `<span class="peer-status-pill" title="${escapeHtml(peerAct.peerStatusEntry.agentName || 'Teammate')} status on ${escapeHtml(peerAct.peerStatusEntry.lastSeenDate || '')}">🔄 ${escapeHtml(peerAct.peerStatusEntry.agentName || 'Teammate')}: ${escapeHtml(peerAct.peerStatusEntry.status)}</span>`
+      : '';
+    const statusInlinePeerHtml = `${peerClosedHtml || peerStatusHtml || peerClaimedHtml}`;
     metaTr.innerHTML = `
       <td colspan="${metaBarColSpan}" class="tracker-meta-bar-cell">
         <div class="tracker-meta-bar">
@@ -1699,6 +1717,9 @@ function renderList() {
             </span>${keyCopyBtnHtml}
           </span>
           ${rowFlagged ? '<span class="coord-tag-pill" style="border-color:var(--danger); color:var(--danger-text); background:var(--danger-soft);">🚩 Flagged</span>' : ''}
+          ${rowKeepOpen ? '<span class="keep-open-pill" title="Explicitly kept open past 10-day Overdue auto-close">🔓 Keep Open</span>' : ''}
+          ${peerClaimedHtml}
+          ${peerClosedHtml || peerStatusHtml}
           ${coordTagsHtml}
         </div>
       </td>
@@ -1730,6 +1751,7 @@ function renderList() {
                   ${escapeHtml(stText)}
                 </span>
                 ${coordOverrideBadgeHtml}
+                ${statusInlinePeerHtml}
                 ${statusAccessedCornerHtml}
               </div>
             </td>
@@ -1874,7 +1896,7 @@ function renderList() {
         case 'notes':
           return `<td class="notes-cell"><div class="notes-preview" id="note-${idx}">${escapeHtml(noteText)}</div>${isLongNote ? `<span class="notes-toggle" data-target="note-${idx}">[+ Expand]</span>` : ''}</td>`;
         case 'status':
-          return `<td class="tracker-status-cell"><div class="status-cell-wrap"><span class="badge clickable-badge ${stdStatusBadgeClass}${statusActiveClass}" data-filter-field="status" data-filter-label="Status" data-filter-val="${escapeHtml(item.status)}" title="Click to show all requests with Status: ${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>${coordOverrideBadgeHtml}${statusAccessedCornerHtml}</div></td>`;
+          return `<td class="tracker-status-cell"><div class="status-cell-wrap"><span class="badge clickable-badge ${stdStatusBadgeClass}${statusActiveClass}" data-filter-field="status" data-filter-label="Status" data-filter-val="${escapeHtml(item.status)}" title="Click to show all requests with Status: ${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>${coordOverrideBadgeHtml}${statusInlinePeerHtml}${statusAccessedCornerHtml}</div></td>`;
         case 'extra': {
           const fKey = `col_${s.colIndex}`;
           const ev = (item.customValues && item.customValues[fKey] !== undefined) ? String(item.customValues[fKey]).trim() : '';
@@ -2762,6 +2784,35 @@ if (typeof btnToggleFlaggedOnly !== 'undefined' && btnToggleFlaggedOnly) {
 }
 
 const flagToggleInFlightKeys = new Set();
+const keepOpenToggleInFlightKeys = new Set();
+
+async function toggleRequestKeepOpenByKey(trackingKey) {
+  const normKey = String(trackingKey || '').trim().toLowerCase();
+  if (!normKey || typeof setRowKeepOpenState !== 'function' || typeof isRowKeepOpen !== 'function') return;
+  if (keepOpenToggleInFlightKeys.has(normKey)) return;
+  keepOpenToggleInFlightKeys.add(normKey);
+  try {
+    const nextKeepOpen = !isRowKeepOpen(normKey);
+    setRowKeepOpenState(normKey, nextKeepOpen, {
+      keepOpenBy: (agentIdentity && agentIdentity.agentName) || 'Agent',
+      persist: true
+    });
+    renderList();
+    if (typeof syncDockKeepOpenButtonUI === 'function') syncDockKeepOpenButtonUI();
+    if (typeof syncTicketDetailsKeepOpenButtonUI === 'function') syncTicketDetailsKeepOpenButtonUI();
+    if (typeof saveWorkbookToDisk === 'function' && workbook && workingFileHandle) {
+      await saveWorkbookToDisk({ silentLockAlert: true }).catch(() => {});
+    }
+    showToast(
+      nextKeepOpen
+        ? '🔓 Keep Open enabled (exempt from 10-day Overdue auto-close).'
+        : 'Keep Open cleared (eligible for 10-day Overdue auto-close).',
+      'info'
+    );
+  } finally {
+    keepOpenToggleInFlightKeys.delete(normKey);
+  }
+}
 
 async function toggleRequestFlagByKey(trackingKey) {
   const normKey = String(trackingKey || '').trim().toLowerCase();

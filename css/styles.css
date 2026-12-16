@@ -2663,6 +2663,54 @@ body.hide-tracker-uuid-keys tbody#listBody tr.tracker-main-row.completed-outline
   color: var(--danger-text);
 }
 
+.btn-dock-keep-open.is-keep-open,
+.keep-open-toggle-chip:has(input:checked) {
+  background: var(--warning-soft);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+  font-weight: 700;
+}
+
+.keep-open-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
+}
+
+.peer-claimed-pill,
+.peer-status-pill,
+.peer-closed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.08rem 0.44rem;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  background: var(--surface-muted);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.peer-claimed-pill {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.peer-closed-pill {
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
 .coord-override-pill {
   display: inline-flex;
   align-items: center;

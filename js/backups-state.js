@@ -93,6 +93,48 @@ function exportWorkspaceConfigJson() {
   showToast('Exported portable workspace configuration (.json).', 'success');
 }
 
+function mergeIncomingRowFlagsMap(incomingMap) {
+  if (!incomingMap || typeof incomingMap !== 'object' || Array.isArray(incomingMap)) return false;
+  if (!rowFlagsStore || typeof rowFlagsStore !== 'object') rowFlagsStore = {};
+  let changed = false;
+  Object.entries(incomingMap).forEach(([rawTid, fObj]) => {
+    const tid = String(rawTid || '').trim().toLowerCase();
+    if (!tid || !fObj || typeof fObj !== 'object') return;
+    const existing = typeof getRowFlagState === 'function'
+      ? getRowFlagState(tid)
+      : { flagged: false, flagUpdatedAt: '', flaggedBy: '', keepOpen: false, keepOpenUpdatedAt: '', keepOpenBy: '' };
+    const merged = { ...existing };
+    let entryChanged = false;
+
+    const incFlagMs = Date.parse(fObj.flagUpdatedAt || '') || 0;
+    const curFlagMs = Date.parse(existing.flagUpdatedAt || '') || 0;
+    if (!rowFlagsStore[tid] || incFlagMs > curFlagMs) {
+      merged.flagged = Boolean(fObj.flagged);
+      merged.flagUpdatedAt = String(fObj.flagUpdatedAt || '');
+      merged.flaggedBy = String(fObj.flaggedBy || '');
+      entryChanged = true;
+    }
+
+    const incKeepMs = Date.parse(fObj.keepOpenUpdatedAt || '') || 0;
+    const curKeepMs = Date.parse(existing.keepOpenUpdatedAt || '') || 0;
+    if (incKeepMs > curKeepMs || (!existing.keepOpenUpdatedAt && fObj.keepOpen !== undefined && !rowFlagsStore[tid])) {
+      merged.keepOpen = Boolean(fObj.keepOpen);
+      merged.keepOpenUpdatedAt = String(fObj.keepOpenUpdatedAt || '');
+      merged.keepOpenBy = String(fObj.keepOpenBy || '');
+      entryChanged = true;
+    }
+
+    if (entryChanged) {
+      rowFlagsStore[tid] = merged;
+      changed = true;
+    }
+  });
+  if (changed && typeof saveRowFlagsStore === 'function') {
+    saveRowFlagsStore();
+  }
+  return changed;
+}
+
 async function applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck = false, reloadWorkbook = true, ignoreIncomingAgentIdentity = false } = {}) {
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('Invalid JSON configuration object.');
@@ -252,21 +294,7 @@ async function applyImportedWorkspaceConfigPayload(parsed, { isStartupAutoCheck 
   }
 
   if (parsed.rowFlags && typeof parsed.rowFlags === 'object' && !Array.isArray(parsed.rowFlags)) {
-    if (!rowFlagsStore || typeof rowFlagsStore !== 'object') rowFlagsStore = {};
-    Object.entries(parsed.rowFlags).forEach(([k, v]) => {
-      const tid = String(k || '').trim().toLowerCase();
-      if (!tid || !v || typeof v !== 'object') return;
-      const incMs = Date.parse(v.flagUpdatedAt || '') || 0;
-      const curMs = Date.parse((rowFlagsStore[tid] && rowFlagsStore[tid].flagUpdatedAt) || '') || 0;
-      if (!rowFlagsStore[tid] || incMs > curMs) {
-        rowFlagsStore[tid] = {
-          flagged: Boolean(v.flagged),
-          flagUpdatedAt: String(v.flagUpdatedAt || ''),
-          flaggedBy: String(v.flaggedBy || '')
-        };
-      }
-    });
-    if (typeof saveRowFlagsStore === 'function') saveRowFlagsStore();
+    mergeIncomingRowFlagsMap(parsed.rowFlags);
   }
 
   if (parsed.actionCategoryOverrides && typeof parsed.actionCategoryOverrides === 'object' && !Array.isArray(parsed.actionCategoryOverrides)) {
@@ -522,27 +550,7 @@ function readTrackerConfigSheetFromWorkbook(wb, fileName) {
   if (cfg.rowFlagsJson) {
     try {
       const parsedFlags = JSON.parse(cfg.rowFlagsJson);
-      if (parsedFlags && typeof parsedFlags === 'object' && !Array.isArray(parsedFlags)) {
-        if (!rowFlagsStore || typeof rowFlagsStore !== 'object') rowFlagsStore = {};
-        let flagsChanged = false;
-        Object.entries(parsedFlags).forEach(([rawTid, fObj]) => {
-          const tid = String(rawTid || '').trim().toLowerCase();
-          if (!tid || !fObj || typeof fObj !== 'object') return;
-          const incMs = Date.parse(fObj.flagUpdatedAt || '') || 0;
-          const curMs = Date.parse((rowFlagsStore[tid] && rowFlagsStore[tid].flagUpdatedAt) || '') || 0;
-          if (!rowFlagsStore[tid] || incMs > curMs) {
-            rowFlagsStore[tid] = {
-              flagged: Boolean(fObj.flagged),
-              flagUpdatedAt: String(fObj.flagUpdatedAt || ''),
-              flaggedBy: String(fObj.flaggedBy || '')
-            };
-            flagsChanged = true;
-          }
-        });
-        if (flagsChanged && typeof saveRowFlagsStore === 'function') {
-          saveRowFlagsStore();
-        }
-      }
+      mergeIncomingRowFlagsMap(parsedFlags);
     } catch (_) { /* ignore */ }
   }
 
