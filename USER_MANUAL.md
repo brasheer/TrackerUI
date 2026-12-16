@@ -1,4 +1,4 @@
-# TrackerUI (`v1.26.0`) — Complete User Manual & Reference Guide
+# TrackerUI (`v1.26.1`) — Complete User Manual & Reference Guide
 
 Welcome to the official **TrackerUI User Manual**. TrackerUI is a standalone, zero-build Progressive Web App (PWA) purpose-built for managing daily support requests, multi-department Excel workbooks, editable scratch spreadsheets with live `=FILTER` array formulas, conflict-free **`_SharedQueue/`** team handoffs, and lock-free **`_ViewOnly_JSON/`** mirrors synced bidirectionally with **LedgerUI** directly inside your local, OneDrive, or SharePoint folders.
 
@@ -55,7 +55,7 @@ TrackerUI organizes your workspace into a clear **top-to-bottom parent-child hie
 | **5. Quick Date Pill Strip** | Below Controls *(Ultrawide `> 1920×1080`)* | Displays clickable `MM-DD-YYYY` pills ordered oldest left → newest right with request counts. On **`1920×1080` and smaller screens**, this strip hides automatically (use **`Day Tab`** and **`◀` / `▶`**) to maximize visible table rows. |
 | **6. Main Requests Table** | Center workspace | Excel-style row numbers (`#`), batch selection checkboxes, resizable columns, copyable Tracking IDs (`🔍`), split-pill filter/copy cells, wrapped multi-Master/Bidder tokens, `🚩` flag toggles, coordinator overlay pills, and color-highlighted rows. |
 | **7. Bottom Editor Dock** | Pinned above Status Bar | Instant request creation & row editing without hiding the table, including auto-saved new request drafts (`● Draft Saved`), `🚩 Flag`, `📤 Send to Queue`, and lockable 12-column form layout. Click **`▾ Collapse`** (or the dock header) to fold. |
-| **8. Bottom Status Bar** | Bottom edge of window | Displays save & JSON mirror telemetry, fail-safe **`💾 Retry Primary Save`** recovery button, active Agent/Workbook owner summary (including `Viewing <Teammate>'s Workbook`), open request counts, last save time, and app version (**`v1.26.0`**). |
+| **8. Bottom Status Bar** | Bottom edge of window | Displays save & JSON mirror telemetry, fail-safe **`💾 Retry Primary Save`** recovery button, active Agent/Workbook owner summary (including `Viewing <Teammate>'s Workbook`), open request counts, last save time, and app version (**`v1.26.1`**). |
 
 ---
 
@@ -106,7 +106,7 @@ To keep everyday workflow actions separate from configuration and appearance set
    - **`Text Size` (`A−` / Slider / `A+`)**: Scale UI typography and controls from **85% to 125%** (`Reset` restores `100%`).
    - **`Reset Table Column Widths`**: Restore dragged table column widths back to automatic defaults.
 2. **Request Editor**:
-   - **`Keep Request Fields on New Save`**: When checked, saving a new request (either by pressing **`Enter`** or clicking **`Save`**) keeps the form fields populated without clearing them—ideal for logging multiple related requests under the same Broker/Account/Ticket. Click **`＋ Clear / New`** whenever you want a fresh form.
+   - **`Keep Request Fields on New Save`**: When checked, saving a new request (either by pressing **`Enter`** or clicking **`Save`**) keeps it open in the editor and automatically switches to **Editing mode** for that newly saved entry—so subsequent saves update that same row in place instead of creating duplicate entries. Click **`＋ Clear / New`** whenever you want to clear the editor and start a fresh request.
 3. **Agent Identity & Startup View**:
    - **`Set Agent Name & Identity...`**: Configure your **Agent Name**, view your immutable **Agent UUIDv4**, set an optional **Role** (`Agent`, `Supervisor`, `Team Lead`), and choose your **Startup Default View** (`Daily Tracker` or `First Scratch Sheet`), synced into the hidden `TrackerConfig` worksheet.
 4. **Directories & Mirroring**:
@@ -170,7 +170,7 @@ Located in the **Bottom Editor Dock** and **Popup Modal Editor**:
 2. **`📥 Pull Prior` (Dock / Modal Header)**: Scans older `MM-DD-YYYY` tabs for the latest matching request (by UUID, Ticket #, Broker/Master/Lot identity, or Subject) and fills **only currently blank fields** while comma-merging Ticket Numbers.
 3. **`🔄 Sync Forward` (Dock Header & Ticket Details)**: Propagates newly entered Ticket #s, Master #s, Bidder #s, or Lot #s forward onto newer rolled-over daily tabs non-destructively after preview confirmation.
 4. **Auto-Saved New Request Drafts (`● Draft Saved` / `📝 Resume Draft`)**: Unsaved text typed in New Request mode is cached automatically in browser storage. If you click an existing row to edit it, click **`📝 Resume Draft`** in the dock header to jump right back to your draft.
-5. **Non-Clearing New Request Save (`Keep Request Fields on New Save`)**: Enable **`Keep Request Fields on New Save`** under **`⚙️ Setup ▾ → Request Editor`** to have saving a new request (via **`Enter`** or clicking **`Save`**) keep all fields populated for rapid repeat entry.
+5. **Keep Saved Request Open & Auto-Switch to Editing (`Keep Request Fields on New Save`)**: Enable **`Keep Request Fields on New Save`** under **`⚙️ Setup ▾ → Request Editor`** to keep a newly saved request open in the editor and automatically switch into **Editing mode** for that entry (so further edits and `Enter`/`Save` updates modify it in place until you click **`＋ Clear / New`**).
 6. **`📤 Send to Queue` (Dock Header & Ticket Details)**: Publishes or returns the active request directly to `_SharedQueue/` when connected to a Team Root folder.
 
 ---
@@ -361,7 +361,7 @@ Cross-agent analytics, team rollup charts, and coordinator overlays are powered 
    - If Chrome storage is cleared or you move to a new PC, reconnecting your folder offers a 1-click **Restore My Settings** prompt (or trigger **`⚙️ Setup ▾` → `Restore Settings from _State/...`** anytime).
 3. **Portable `.json` Config & Orange Pulsing PWA Updates**:
    - Use **`Export Workspace Config (.json)`** / **`Import Workspace Config (.json)...`** under **`⚙️ Setup ▾`** to share department profile schemas and form layouts.
-   - When a new release deploys, the top-left **`v1.26.0`** version pill pulses **orange** (`Update Ready`) alongside an **Update Available → `Reload Now`** banner (or click **`Check for Updates & Clear Cache`** in **`⚙️ Setup ▾`**).
+   - When a new release deploys, the top-left **`v1.26.1`** version pill pulses **orange** (`Update Ready`) alongside an **Update Available → `Reload Now`** banner (or click **`Check for Updates & Clear Cache`** in **`⚙️ Setup ▾`**).
 
 ---
 
@@ -374,7 +374,7 @@ Cross-agent analytics, team rollup charts, and coordinator overlays are powered 
 | **Connect folder or scaffold a Team Root** | Top Header → **`Select Agent Folder`** (or **`⚙️ Setup ▾` → `Auto-Scaffold Team Root Folder...`**) |
 | **Open Shared Queue or hand off a row** | Top Header → **`Shared Queue`** • Bottom Dock / Ticket Details → **`📤 Send to Queue`** |
 | **Flag a request or filter to flagged items** | Row / Dock / Details → **`🚩`** / **`🚩 Flag`** • Toolbar Switch → **`🚩 Flagged`** |
-| **Keep form populated on new request save** | **`⚙️ Setup ▾` → `Request Editor` → `Keep Request Fields on New Save`** |
+| **Keep saved request open in editor & switch to editing** | **`⚙️ Setup ▾` → `Request Editor` → `Keep Request Fields on New Save`** |
 | **Keep an `>10d` Overdue request open past auto-close** | Bottom Dock / Popup Modal / Ticket Details / Rollover Preview → Check **`🔓 Keep Open`** *(unchecked by default)* |
 | **Reverse list order / hide completed or IDs** | Toolbar Switches → **`Newest First`**, **`Hide Completed`**, **`Hide ID`** |
 | **Resize or reset Daily Table column widths** | Drag column header right border (`48px–680px`) • Reset in **`⚙️ Setup ▾` → `Reset Table Column Widths`** |
@@ -390,7 +390,7 @@ Cross-agent analytics, team rollup charts, and coordinator overlays are powered 
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Enter` / `Save` *(New Request)* | Saves request (keeps fields populated when **`Keep Request Fields on New Save`** is enabled; use `Shift+Enter` for newlines in Notes) |
+| `Enter` / `Save` *(New Request)* | Saves request (keeps it open and switches to Editing mode for that entry when **`Keep Request Fields on New Save`** is enabled; use `Shift+Enter` for newlines in Notes) |
 | `Arrow Keys` / `Tab` / `Shift+Tab` | Move active cell selection across the Scratch Sheet grid |
 | `Shift + Arrow Keys` | Expand multi-cell range selection on Scratch Sheets |
 | `Ctrl + B` / `Ctrl + I` / `Ctrl + U` | Toggle **Bold**, **Italic**, or **Underline** on selected Scratch Sheet cells |

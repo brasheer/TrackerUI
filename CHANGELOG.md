@@ -8,7 +8,15 @@ This document records the version release history, major feature rollouts, bug f
 
 ## Version Release History
 
-### `v1.26.0` (Current — `main`)
+### `v1.26.1` (Current — `main`)
+- **🐛 Request Editor New-Save Auto-Switch to Current Entry (`js/request-editors.js`, `js/core-ui.js`, `index.html`, `USER_MANUAL.md`)**:
+  - Fixed **`Keep Request Fields on New Save`** (`#chkKeepNewRequestOnEnter`) in both `#dockEntryForm` and `#entryForm` leaving `dockEditingTarget` / `editingTarget` as `null` after saving a new request, which caused every subsequent `Save` or `Enter` to insert duplicate rows instead of updating the newly created entry in place.
+  - Added `switchDockToSavedTarget` and `onTargetResolved` options to `saveRequestToWorkbook()` (including the fail-safe `pendingPrimarySaveState` recovery path) so saving a new request with `Keep Request Fields on New Save` enabled immediately clears the New Request draft and switches the editor into **`Editing Row`** / **`Edit Request`** mode for the saved row (`sheetName`, `rowNumber`, and `Tracking ID` key).
+  - Added a module-level `isRequestSaveInFlight` guard and temporary submit-button disable on `#dockEntryForm` and `#entryForm` to prevent duplicate row creation from rapid double-clicks or double-`Enter` submits, updated `restoreEnterSubmitFocus()` to place the caret at the end of text inputs/textareas instead of selecting all text, and added a **`＋ Clear / New`** (`#btnModalNewClear`) button inside `#editModal`.
+- **📖 Docs & PWA Cache Bump**:
+  - Updated `#chkKeepNewRequestOnEnter` tooltip, `#userManualModal`, and [`USER_MANUAL.md`](USER_MANUAL.md), incremented `CACHE_NAME` to `'tracker-ui-v76'` in [`sw.js`](sw.js), and synced `v1.26.1` across [`index.html`](index.html), [`js/core-ui.js`](js/core-ui.js), and [`package.json`](package.json).
+
+### `v1.26.0` (`main`)
 - **⏱️ Overdue `> 10 Days` Auto-Close & Explicit `🔓 Keep Open` Override (`js/core-ui.js`, `js/rollover.js`, `js/tracker-table.js`, `js/request-editors.js`, `js/backups-state.js`, `index.html`, `css/styles.css`)**:
   - Extended `evaluateRequestOverdueMetrics()` (`SMART_OVERDUE_AUTO_CLOSE_DAYS = 10`) to compute `overdueDays` across aging past the 5-day SLA, explicit `Overdue` dates, or 7th+ carry dates. Unfinished requests Overdue for **more than 10 days** automatically transition to **`Closed`** during Rollover/Sync (with an audit note `[MM-DD-YYYY hh:mm AM/PM] Auto-closed after X days Overdue (>10d)` and a dedicated **`Auto-Closing (>10 Days Overdue — Check "Keep Open" to Retain)`** preview section) unless **`🔓 Keep Open`** is explicitly checked.
   - Added unchecked-by-default **`🔓 Keep Open`** controls in the Bottom Dock header (`#btnDockToggleKeepOpen`), Popup Modal (`#chkModalKeepOpen`), Ticket Details (`#btnTicketToggleKeepOpen`), and Rollover preview (`.chk-rollover-keep-open`), persisted per-request via `rowFlagsStore`, `_State/`, workspace `.json` configs, and hidden `TrackerConfig` (`rowFlagsJson`)—always resetting to unchecked after every new-request save.

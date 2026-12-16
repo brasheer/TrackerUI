@@ -1867,6 +1867,7 @@ const fNotes = document.getElementById('fNotes');
 const btnModalInsertTimestamp = document.getElementById('btnModalInsertTimestamp');
 const btnModalGrabTicket = document.getElementById('btnModalGrabTicket');
 const btnModalPullPrior = document.getElementById('btnModalPullPrior');
+const btnModalNewClear = document.getElementById('btnModalNewClear');
 const chkModalFlagged = document.getElementById('chkModalFlagged');
 const modalStandardFieldsGrid = document.getElementById('modalStandardFieldsGrid');
 const modalDynamicFieldsGrid = document.getElementById('modalDynamicFieldsGrid');
@@ -3032,7 +3033,7 @@ if (typeof document !== 'undefined') {
 }
 
 // --- 9. APP VERSION, MULTI-TAB INSTANCE LOCKING, CHROME CHECK & PWA SERVICE WORKER ---
-const APP_VERSION = 'v1.26.0';
+const APP_VERSION = 'v1.26.1';
 
 function syncAppVersionDOM() {
   if (typeof document === 'undefined') return;

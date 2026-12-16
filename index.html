@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TrackerUI v1.26.0</title>
+  <title>TrackerUI v1.26.1</title>
 
   <!-- PWA Meta & Manifest -->
   <meta name="theme-color" id="metaThemeColor" content="#0f172a">
@@ -18,7 +18,7 @@
 
   <!-- ExcelJS preserves cell styles, column widths, and hidden columns -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" integrity="sha256-fknaaFiOJQ27i7oZDSyqirN4fMAoS9odiy+AXE33Qsk=" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="css/styles.css?v=1.26.0">
+  <link rel="stylesheet" href="css/styles.css?v=1.26.1">
 </head>
 <body>
 
@@ -32,7 +32,7 @@
         </svg>
       </div>
       <h1>TrackerUI</h1>
-      <span class="version-tag" id="appVersionTag" data-app-version title="TrackerUI v1.26.0 — Click to check for updates &amp; refresh app cache">v1.26.0</span>
+      <span class="version-tag" id="appVersionTag" data-app-version title="TrackerUI v1.26.1 — Click to check for updates &amp; refresh app cache">v1.26.1</span>
     </div>
 
     <div class="header-actions">
@@ -308,7 +308,7 @@
           <!-- 2. Request Editor & Agent Identity -->
           <div class="menu-section">
             <div class="menu-section-title">Request Editor</div>
-            <label class="menu-checkbox-item" title="When enabled, saving a new request (via Enter or clicking Save) keeps the form fields populated without clearing them (click '+ Clear / New' when ready to clear)">
+            <label class="menu-checkbox-item" title="When enabled, saving a new request (via Enter or clicking Save) keeps it open in the editor and automatically switches to Editing mode for that entry so subsequent saves update it in place (click '+ Clear / New' to start a new request)">
               <input type="checkbox" id="chkKeepNewRequestOnEnter">
               <span>Keep Request Fields on New Save</span>
             </label>
@@ -521,7 +521,7 @@
                 </svg>
                 <span>Check for Updates &amp; Clear Cache</span>
               </span>
-              <span class="menu-item-meta" data-app-version>v1.26.0</span>
+              <span class="menu-item-meta" data-app-version>v1.26.1</span>
             </button>
           </div>
         </div>
@@ -1253,6 +1253,9 @@
           <button type="button" id="btnModalPullPrior" class="btn-dock-secondary" title="Look backward across earlier daily tabs and fill any blank fields on this entry">
             📥 Pull from Prior Tab
           </button>
+          <button type="button" id="btnModalNewClear" class="btn-dock-secondary" title="Clear form and switch to New Request mode">
+            ＋ Clear / New
+          </button>
           <span id="modalKeyDisplay" class="key-chip" style="cursor:default;"></span>
         </div>
       </div>
@@ -1959,7 +1962,7 @@
             <p>TrackerUI separates top-level <strong>Workbooks</strong> from in-workbook <strong>Sheets</strong> so the hierarchy stays clear while maximizing vertical table room:</p>
             <figure class="manual-figure">
               <img src="assets/images/manual/01-main-workspace-overview.png" alt="Main Workspace Overview" class="manual-screenshot" loading="lazy">
-              <figcaption>Main Workspace Overview (<span data-app-version>v1.26.0</span>) — Workbooks Bar, Sheets Bar, Daily Requests Table &amp; Bottom Editor Dock</figcaption>
+              <figcaption>Main Workspace Overview (<span data-app-version>v1.26.1</span>) — Workbooks Bar, Sheets Bar, Daily Requests Table &amp; Bottom Editor Dock</figcaption>
             </figure>
             <div class="manual-table-wrap">
               <table class="manual-ref-table">
@@ -2001,7 +2004,7 @@
             <ul class="manual-list">
               <li><strong><code>🛠️ Tools ▾</code> — Active Day Tab Management &amp; Workspace Actions:</strong> Create a <strong><code>New Day Tab (Blank or Rollover)...</code></strong>, run <strong><code>Rollover from Previous Sheet...</code></strong>, <strong><code>Rename</code></strong> or <strong><code>Delete Current Day Tab...</code></strong> (reference sheets stay protected), open <strong><code>Shared Request Queue...</code></strong>, <strong><code>Create New Scratch Sheet...</code></strong>, <strong><code>Export Current View (.csv)</code></strong>, or toggle <strong><code>Batch Delete Requests Mode</code></strong>.</li>
               <li><strong><code>⚙️ Setup ▾</code> → Appearance &amp; Display:</strong> Switch <code>Light</code> / <code>Auto</code> / <code>Dark</code> mode, pick from <strong>6 Color Themes</strong> (<code>Slate Navy</code>, <code>Midnight Contrast</code>, <code>Graphite Neutral</code>, <code>Arctic Nord</code>, <code>Warm Espresso</code>, <code>Deep Forest</code>), choose <strong>8 Accent Color swatches</strong> or any custom hex color (<code>🎨</code>), scale <strong>Text Size</strong> (<strong>85%–125%</strong>), or click <strong><code>Reset Table Column Widths</code></strong>.</li>
-              <li><strong><code>⚙️ Setup ▾</code> → Request Editor:</strong> Enable <strong><code>Keep Request Fields on New Save</code></strong> so saving a new request (via <code>Enter</code> or clicking <code>Save</code>) keeps form fields populated without clearing them (click <code>＋ Clear / New</code> when ready to clear).</li>
+              <li><strong><code>⚙️ Setup ▾</code> → Request Editor:</strong> Enable <strong><code>Keep Request Fields on New Save</code></strong> so saving a new request (via <code>Enter</code> or clicking <code>Save</code>) keeps it open in the editor and switches to Editing mode for that entry so subsequent saves update it in place (click <code>＋ Clear / New</code> when ready to start a new request).</li>
               <li><strong><code>⚙️ Setup ▾</code> → Agent Identity &amp; Directories:</strong> Open <strong><code>Set Agent Name &amp; Identity...</code></strong>, link <strong>Tracker Workbooks</strong> / <strong>Templates</strong> / <strong>Team Root</strong> folders, run <strong><code>Auto-Scaffold Team Root Folder...</code></strong>, and toggle <strong><code>Write JSON Mirror (_ViewOnly_JSON/)</code></strong> or <strong><code>Auto-Reconnect Folders on Startup</code></strong>.</li>
               <li><strong><code>⚙️ Setup ▾</code> → Workbook, Schema, Backups &amp; Recovery:</strong> Create a new monthly workbook, open <strong><code>Workbook Backups &amp; Restore...</code></strong> (<code>_Backups/</code>), open <strong><code>Configure Column Mapping...</code></strong>, repair schemas, add/rename Tracker Tabs, run <strong><code>Restore Settings from _State/...</code></strong>, export/import portable <code>.json</code> configs, or click <strong><code>Check for Updates &amp; Clear Cache</code></strong>.</li>
             </ul>
@@ -2031,7 +2034,7 @@
               <li><strong><code>📥 Pull Prior</code> (Dock &amp; Popup Editor headers):</strong> Scans earlier <code>MM-DD-YYYY</code> tabs for the latest matching request and fills only currently blank fields while comma-merging Ticket Numbers.</li>
               <li><strong><code>🔄 Sync Forward</code> (Dock &amp; Ticket Details):</strong> Propagates newly entered Ticket #, Master #, Bidder #, or Lot # values forward onto newer rolled-over daily tabs non-destructively after preview confirmation.</li>
               <li><strong>Auto-Saved New Request Drafts (<code>● Draft Saved</code> / <code>📝 Resume Draft</code>):</strong> Unsaved New Request drafts persist automatically—if you click an existing row to edit it, click <strong><code>📝 Resume Draft</code></strong> in the dock header to return to your draft.</li>
-              <li><strong>Non-Clearing New Request Save &amp; <code>📤 Send to Queue</code>:</strong> Turn on <strong><code>Keep Request Fields on New Save</code></strong> in <code>⚙️ Setup ▾</code> to log back-to-back requests via <code>Enter</code> or clicking <code>Save</code> without clearing form inputs, or click <strong><code>📤 Send to Queue</code></strong> to publish a row to <code>_SharedQueue/</code>.</li>
+              <li><strong>Keep Request Open &amp; Auto-Switch to Editing + <code>📤 Send to Queue</code>:</strong> Turn on <strong><code>Keep Request Fields on New Save</code></strong> in <code>⚙️ Setup ▾</code> to keep a newly saved request open in the editor (automatically switching to Editing mode so additional saves/updates modify that same row via <code>Enter</code> or <code>Save</code> without creating duplicates; click <code>＋ Clear / New</code> for a new entry), or click <strong><code>📤 Send to Queue</code></strong> to publish a row to <code>_SharedQueue/</code>.</li>
             </ul>
           </article>
 
@@ -2193,7 +2196,7 @@
             <ul class="manual-list">
               <li><strong>Rolling Workbook Backups (<code>⚙️ Setup ▾</code> → <code>Workbook Backups &amp; Restore...</code>):</strong> Automatically retains up to <strong>7 content-hashed daily snapshots</strong>, <strong>3 pre-version-upgrade snapshots</strong>, and <strong>3 safety snapshots per destructive action</strong> (pre-rollover, pre-delete, pre-tab-delete, pre-restore) in <code>_Backups/</code>, with 1-click <strong><code>📸 Snapshot Now</code></strong>, <strong><code>⏪ Restore</code></strong>, and <strong><code>⬇️ Download</code></strong>.</li>
               <li><strong>Automated <code>_State/</code> Chrome-Wipe Recovery:</strong> Personal preferences, theme/accent palette, column widths, form layouts, <code>Keep Request Fields on New Save</code>, and <code>rowFlags</code>/<code>keepOpen</code> snapshot automatically to <code>_State/state_&lt;agentUuid&gt;.json</code> and hidden <code>TrackerConfig</code>. Reconnecting after a browser wipe offers 1-click recovery (or run <strong><code>Restore Settings from _State/...</code></strong> in <code>⚙️ Setup ▾</code>).</li>
-              <li><strong>Portable <code>.json</code> Config &amp; Orange Pulsing PWA Updates:</strong> Export/import workspace configs in <code>⚙️ Setup ▾</code>, and click the top-left <strong><code data-app-version>v1.26.0</code></strong> pill (which pulses <strong>orange</strong> when an update is waiting) or <strong><code>Check for Updates &amp; Clear Cache</code></strong> to reload the latest release.</li>
+              <li><strong>Portable <code>.json</code> Config &amp; Orange Pulsing PWA Updates:</strong> Export/import workspace configs in <code>⚙️ Setup ▾</code>, and click the top-left <strong><code data-app-version>v1.26.1</code></strong> pill (which pulses <strong>orange</strong> when an update is waiting) or <strong><code>Check for Updates &amp; Clear Cache</code></strong> to reload the latest release.</li>
             </ul>
           </article>
 
@@ -2209,7 +2212,7 @@
                   <tr><td>Connect folder or scaffold a Team Root</td><td>Top Header → <strong><code>Select Agent Folder</code></strong> (or <code>⚙️ Setup ▾</code> → <strong><code>Auto-Scaffold Team Root Folder...</code></strong>)</td></tr>
                   <tr><td>Open Shared Queue or send a row to queue</td><td>Top Header → <strong><code>Shared Queue</code></strong> • Bottom Dock / Ticket Details → <strong><code>📤 Send to Queue</code></strong></td></tr>
                   <tr><td>Flag a request or filter to flagged items</td><td>Row / Dock / Details → <strong><code>🚩</code></strong> / <strong><code>🚩 Flag</code></strong> • Toolbar Switch → <strong><code>🚩 Flagged</code></strong></td></tr>
-                  <tr><td>Keep form fields populated on new request save</td><td><code>⚙️ Setup ▾</code> → <code>Request Editor</code> → <strong><code>Keep Request Fields on New Save</code></strong></td></tr>
+                  <tr><td>Keep saved request open in editor &amp; switch to editing</td><td><code>⚙️ Setup ▾</code> → <code>Request Editor</code> → <strong><code>Keep Request Fields on New Save</code></strong></td></tr>
                   <tr><td>Keep an &gt;10d Overdue request open during Rollover</td><td>Bottom Dock / Modal / Ticket Details / Rollover Preview → Check <strong><code>🔓 Keep Open</code></strong> <em>(unchecked by default)</em></td></tr>
                   <tr><td>Reverse order or hide completed / UUID rows</td><td>Toolbar Switches → <strong><code>Newest First</code></strong>, <strong><code>Hide Completed</code></strong>, <strong><code>Hide ID</code></strong></td></tr>
                   <tr><td>Resize or reset Daily Table column widths</td><td>Drag column header right border • Reset in <code>⚙️ Setup ▾</code> → <strong><code>Reset Table Column Widths</code></strong></td></tr>
@@ -2229,7 +2232,7 @@
                   <tr><th>Keyboard Shortcut</th><th>Action</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td><code>Enter</code> / <code>Save</code> <em>(New Request)</em></td><td>Saves request (keeps fields populated when <strong><code>Keep Request Fields on New Save</code></strong> is checked; <code>Shift+Enter</code> adds newline in Notes)</td></tr>
+                  <tr><td><code>Enter</code> / <code>Save</code> <em>(New Request)</em></td><td>Saves request (keeps it open and switches to Editing mode for that entry when <strong><code>Keep Request Fields on New Save</code></strong> is checked; <code>Shift+Enter</code> adds newline in Notes)</td></tr>
                   <tr><td><code>Arrow Keys</code> / <code>Tab</code> / <code>Shift+Tab</code></td><td>Move active cell selection across the Scratch Sheet grid</td></tr>
                   <tr><td><code>Ctrl+B</code> / <code>Ctrl+I</code> / <code>Ctrl+U</code></td><td>Toggle <strong>Bold</strong>, <strong>Italic</strong>, or <strong>Underline</strong> on selected Scratch Sheet cells</td></tr>
                   <tr><td><code>Ctrl+C</code> then <code>Enter</code></td><td>Paste copied cell/range at destination and clear copy marquee immediately</td></tr>
@@ -2313,21 +2316,21 @@
     <div class="status-bar-right">
       <span id="statusTimestamp" class="status-meta-item">Waiting for workbook...</span>
       <span class="status-divider">•</span>
-      <span class="status-meta-item" data-app-version title="TrackerUI Application Version">v1.26.0</span>
+      <span class="status-meta-item" data-app-version title="TrackerUI Application Version">v1.26.1</span>
     </div>
   </footer>
 
-  <script src="js/mockMasterAccounts.js?v=1.26.0"></script>
-  <script src="js/core-ui.js?v=1.26.0"></script>
-  <script src="js/directory-handles.js?v=1.26.0"></script>
-  <script src="js/xlsx-openxml.js?v=1.26.0"></script>
-  <script src="js/schema-mapper.js?v=1.26.0"></script>
-  <script src="js/backups-state.js?v=1.26.0"></script>
-  <script src="js/shared-queue.js?v=1.26.0"></script>
-  <script src="js/tracker-table.js?v=1.26.0"></script>
-  <script src="js/request-editors.js?v=1.26.0"></script>
-  <script src="js/spreadsheet-engine.js?v=1.26.0"></script>
-  <script src="js/scratch-sheets.js?v=1.26.0"></script>
-  <script src="js/rollover.js?v=1.26.0"></script>
+  <script src="js/mockMasterAccounts.js?v=1.26.1"></script>
+  <script src="js/core-ui.js?v=1.26.1"></script>
+  <script src="js/directory-handles.js?v=1.26.1"></script>
+  <script src="js/xlsx-openxml.js?v=1.26.1"></script>
+  <script src="js/schema-mapper.js?v=1.26.1"></script>
+  <script src="js/backups-state.js?v=1.26.1"></script>
+  <script src="js/shared-queue.js?v=1.26.1"></script>
+  <script src="js/tracker-table.js?v=1.26.1"></script>
+  <script src="js/request-editors.js?v=1.26.1"></script>
+  <script src="js/spreadsheet-engine.js?v=1.26.1"></script>
+  <script src="js/scratch-sheets.js?v=1.26.1"></script>
+  <script src="js/rollover.js?v=1.26.1"></script>
 </body>
 </html>

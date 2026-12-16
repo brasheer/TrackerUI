@@ -1645,8 +1645,11 @@ function restoreEnterSubmitFocus(formEl) {
   if (el && typeof el.focus === 'function') {
     setTimeout(() => {
       el.focus();
-      if (typeof el.select === 'function' && el.tagName === 'INPUT') {
-        el.select();
+      if (typeof el.setSelectionRange === 'function' && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {
+        try {
+          const len = String(el.value || '').length;
+          el.setSelectionRange(len, len);
+        } catch (_) { /* ignore selection errors on non-text inputs */ }
       }
     }, 20);
   }
@@ -1662,8 +1665,8 @@ if (typeof chkKeepNewRequestOnEnter !== 'undefined' && chkKeepNewRequestOnEnter)
     }
     showToast(
       keepNewRequestOnEnter
-        ? 'Saving a New Request (Enter or Save button) will keep form fields.'
-        : 'Saving a New Request will reset form fields.',
+        ? 'Saving a New Request will keep it open in the editor and switch to editing that entry.'
+        : 'Saving a New Request will clear the editor for the next entry.',
       'info'
     );
   });
@@ -2396,7 +2399,7 @@ btnNewEntry.addEventListener('click', () => {
   }
 });
 
-function openEditModal(sheetName, rowNumber) {
+function openEditModal(sheetName, rowNumber, { skipPeerPrompt = false } = {}) {
   const item = allRows.find(r => r.sheetName === sheetName && r.rowNumber === rowNumber);
   if (!item) return;
 
@@ -2434,7 +2437,15 @@ function openEditModal(sheetName, rowNumber) {
   }
 
   editModal.classList.add('open');
-  setTimeout(() => maybePromptPeerClosedOnRequestAccess(item), 50);
+  if (!skipPeerPrompt) {
+    setTimeout(() => maybePromptPeerClosedOnRequestAccess(item), 50);
+  }
+}
+
+if (typeof btnModalNewClear !== 'undefined' && btnModalNewClear) {
+  btnModalNewClear.addEventListener('click', () => {
+    openNewRequestModal();
+  });
 }
 
 document.getElementById('btnCancelModal').addEventListener('click', () => {
@@ -2544,7 +2555,11 @@ function findExistingMatchingRequestForNewEntry(formValues) {
   return null;
 }
 
-async function saveRequestToWorkbook(targetInfo, formValues, { preserveDockFormState = false } = {}) {
+async function saveRequestToWorkbook(
+  targetInfo,
+  formValues,
+  { preserveDockFormState = false, switchDockToSavedTarget = false, onTargetResolved = null } = {}
+) {
   const currentSheetName = targetInfo ? targetInfo.sheetName : sheetSelect.value;
 
   if (formValues && formValues.isCustomSchema && formValues.customValues) {
@@ -2654,6 +2669,11 @@ async function saveRequestToWorkbook(targetInfo, formValues, { preserveDockFormS
     customValues: formValues.customValues || null
   }, colMap);
 
+  const savedTarget = { sheetName: currentSheetName, rowNumber: targetRowNum, key: trackingKey };
+  if (typeof onTargetResolved === 'function') {
+    onTargetResolved(savedTarget);
+  }
+
   if (targetInfo && colMap.statusCol && statusVal) {
     const editedTime = parseDateTab(currentSheetName);
     const newerInstances = allRows.filter(
@@ -2701,10 +2721,17 @@ async function saveRequestToWorkbook(targetInfo, formValues, { preserveDockFormS
 
   const saveResult = await saveWorkbookToDisk();
   if (saveResult) {
+    if (switchDockToSavedTarget) {
+      clearSavedNewDockDraft();
+      pendingNewDockFlagged = false;
+      pendingNewDockKeepOpen = false;
+      lastRetainedEnterSaveSignature = '';
+      dockEditingTarget = { ...savedTarget };
+    }
     await loadWorkbookFromDisk(currentSheetName, {
       skipStagedRecoveryCheck: true,
       preserveStatus: saveResult === 'mirror-locked',
-      preserveDockFormState
+      preserveDockFormState: switchDockToSavedTarget ? false : preserveDockFormState
     });
     notifyDuplicateUuidLink();
     return true;
@@ -2720,97 +2747,144 @@ async function saveRequestToWorkbook(targetInfo, formValues, { preserveDockFormS
     });
     dailyObjs.sort((a, b) => parseDateTab(a.raw) - parseDateTab(b.raw));
     dailyObjs.forEach(({ ws, raw }) => indexWorksheetRows(ws, raw));
+    if (switchDockToSavedTarget) {
+      clearSavedNewDockDraft();
+      pendingNewDockFlagged = false;
+      pendingNewDockKeepOpen = false;
+      lastRetainedEnterSaveSignature = '';
+      dockEditingTarget = { ...savedTarget };
+    }
     renderSheetTabsBar();
     renderList();
+    if (dockEditingTarget) {
+      loadRowIntoBottomDock(dockEditingTarget.sheetName, dockEditingTarget.rowNumber, false, { expandIfCollapsed: false, recordAccess: false });
+    }
     notifyDuplicateUuidLink();
   }
   return false;
 }
 
+let isRequestSaveInFlight = false;
+
 document.getElementById('entryForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const wasEditingModal = Boolean(editingTarget);
-  const wasEnterSubmit = isRecentEnterSubmit('modal');
-  const keepFieldsOnSave = Boolean(!wasEditingModal && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter);
-  const payload = readFormPayloadFromScope('modal');
-  if (typeof chkModalFlagged !== 'undefined' && chkModalFlagged) {
-    payload.flagged = Boolean(chkModalFlagged.checked);
-  }
-  if (typeof chkModalKeepOpen !== 'undefined' && chkModalKeepOpen) {
-    payload.keepOpen = Boolean(chkModalKeepOpen.checked);
-  }
-  const ok = await saveRequestToWorkbook(editingTarget, payload, { preserveDockFormState: keepFieldsOnSave });
-  if (ok || pendingPrimarySaveState) {
-    if (keepFieldsOnSave) {
-      if (typeof chkModalKeepOpen !== 'undefined' && chkModalKeepOpen) {
-        chkModalKeepOpen.checked = false;
-      }
-      lastEnterSubmitMeta = { scope: '', at: 0, focusId: lastEnterSubmitMeta.focusId, customCol: lastEnterSubmitMeta.customCol };
-      if (wasEnterSubmit) {
-        restoreEnterSubmitFocus(document.getElementById('entryForm'));
-      }
-      showToast('New request saved to tracker (fields kept).', 'success');
-    } else {
-      editModal.classList.remove('open');
+  if (isRequestSaveInFlight) return;
+  isRequestSaveInFlight = true;
+  const entryFormEl = document.getElementById('entryForm');
+  const modalSubmitBtn = entryFormEl ? entryFormEl.querySelector('button[type="submit"]') : null;
+  if (modalSubmitBtn) modalSubmitBtn.disabled = true;
+
+  try {
+    const wasEditingModal = Boolean(editingTarget);
+    const wasEnterSubmit = isRecentEnterSubmit('modal');
+    const keepFieldsOnSave = Boolean(!wasEditingModal && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter);
+    if (!dockEditingTarget && hasUnsavedNewDockDraft()) {
+      saveNewDockDraftToStorage();
     }
+    const payload = readFormPayloadFromScope('modal');
+    if (typeof chkModalFlagged !== 'undefined' && chkModalFlagged) {
+      payload.flagged = Boolean(chkModalFlagged.checked);
+    }
+    if (typeof chkModalKeepOpen !== 'undefined' && chkModalKeepOpen) {
+      payload.keepOpen = Boolean(chkModalKeepOpen.checked);
+    }
+    let resolvedTarget = editingTarget ? { ...editingTarget } : null;
+    const ok = await saveRequestToWorkbook(editingTarget, payload, {
+      preserveDockFormState: keepFieldsOnSave,
+      onTargetResolved: (t) => { resolvedTarget = t; }
+    });
+    if (ok || pendingPrimarySaveState) {
+      lastEnterSubmitMeta.at = 0;
+      if (!wasEditingModal && keepFieldsOnSave && resolvedTarget) {
+        if (typeof recordRowLastAccessed === 'function') {
+          recordRowLastAccessed(resolvedTarget.key);
+        }
+        if (typeof refreshRowLastAccessedDOM === 'function') {
+          refreshRowLastAccessedDOM(resolvedTarget.key);
+        }
+        openEditModal(resolvedTarget.sheetName, resolvedTarget.rowNumber, { skipPeerPrompt: true });
+        if (wasEnterSubmit) {
+          restoreEnterSubmitFocus(entryFormEl);
+        }
+        if (ok) {
+          showToast('New request saved — now editing current entry.', 'success');
+        }
+      } else if (wasEditingModal && wasEnterSubmit && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter && resolvedTarget) {
+        openEditModal(resolvedTarget.sheetName, resolvedTarget.rowNumber, { skipPeerPrompt: true });
+        restoreEnterSubmitFocus(entryFormEl);
+        if (ok) {
+          showToast('Request changes saved to workbook.', 'success');
+        }
+      } else {
+        editModal.classList.remove('open');
+        if (ok) {
+          showToast(wasEditingModal ? 'Request changes saved to workbook.' : 'New request added and saved.', 'success');
+        }
+      }
+    }
+  } finally {
+    isRequestSaveInFlight = false;
+    if (modalSubmitBtn) modalSubmitBtn.disabled = false;
   }
 });
 
 if (dockEntryForm) {
   dockEntryForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const wasEditing = Boolean(dockEditingTarget);
-    const wasEnterSubmit = isRecentEnterSubmit('dock');
-    const keepFieldsOnSave = Boolean(!wasEditing && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter);
-    const retainedSnap = keepFieldsOnSave ? readNewDockDraftSnapshot() : null;
-    const retainedFlagged = pendingNewDockFlagged;
-    const payload = readFormPayloadFromScope('dock');
-    if (!wasEditing) {
-      payload.flagged = Boolean(pendingNewDockFlagged);
-      payload.keepOpen = Boolean(pendingNewDockKeepOpen);
-    }
-    const ok = await saveRequestToWorkbook(dockEditingTarget, payload, { preserveDockFormState: keepFieldsOnSave });
-    if (ok) {
+    if (isRequestSaveInFlight) return;
+    isRequestSaveInFlight = true;
+    if (btnDockSave) btnDockSave.disabled = true;
+
+    try {
+      const wasEditing = Boolean(dockEditingTarget);
+      const wasEnterSubmit = isRecentEnterSubmit('dock');
+      const keepFieldsOnSave = Boolean(!wasEditing && typeof keepNewRequestOnEnter !== 'undefined' && keepNewRequestOnEnter);
+      const payload = readFormPayloadFromScope('dock');
       if (!wasEditing) {
-        clearSavedNewDockDraft();
-        if (keepFieldsOnSave && retainedSnap) {
-          dockEditingTarget = null;
-          applySavedDraftToBottomDock(retainedSnap);
-          pendingNewDockFlagged = retainedFlagged;
-          pendingNewDockKeepOpen = false;
-          lastRetainedEnterSaveSignature = computeDraftContentSignature(retainedSnap);
-          syncDockDraftIndicatorsUI();
-          syncDockFlagButtonUI();
-          syncDockKeepOpenButtonUI();
-          lastEnterSubmitMeta = { scope: '', at: 0, focusId: lastEnterSubmitMeta.focusId, customCol: lastEnterSubmitMeta.customCol };
+        payload.flagged = Boolean(pendingNewDockFlagged);
+        payload.keepOpen = Boolean(pendingNewDockKeepOpen);
+      }
+      let resolvedTarget = dockEditingTarget ? { ...dockEditingTarget } : null;
+      const ok = await saveRequestToWorkbook(dockEditingTarget, payload, {
+        switchDockToSavedTarget: keepFieldsOnSave,
+        onTargetResolved: (t) => { resolvedTarget = t; }
+      });
+      if (ok || pendingPrimarySaveState) {
+        lastEnterSubmitMeta.at = 0;
+        if (!wasEditing) {
+          clearSavedNewDockDraft();
+          if (keepFieldsOnSave && resolvedTarget) {
+            if (typeof recordRowLastAccessed === 'function') {
+              recordRowLastAccessed(resolvedTarget.key);
+            }
+            if (typeof refreshRowLastAccessedDOM === 'function') {
+              refreshRowLastAccessedDOM(resolvedTarget.key);
+            }
+            loadRowIntoBottomDock(resolvedTarget.sheetName, resolvedTarget.rowNumber, false, { expandIfCollapsed: false, recordAccess: false });
+            if (wasEnterSubmit) {
+              restoreEnterSubmitFocus(dockEntryForm);
+            }
+            if (ok) {
+              showToast('New request saved — now editing current entry.', 'success');
+            }
+          } else {
+            setBottomDockNewMode(false);
+            if (ok) {
+              showToast('New request added and saved.', 'success');
+            }
+          }
+        } else {
           if (wasEnterSubmit) {
             restoreEnterSubmitFocus(dockEntryForm);
           }
-          showToast('New request saved to tracker (fields kept).', 'success');
-        } else {
-          setBottomDockNewMode(false);
-          showToast('New request added and saved.', 'success');
+          if (ok) {
+            showToast('Request changes saved to workbook.', 'success');
+          }
         }
-      } else {
-        showToast('Request changes saved to workbook.', 'success');
       }
-    } else if (pendingPrimarySaveState && !wasEditing) {
-      clearSavedNewDockDraft();
-      if (keepFieldsOnSave && retainedSnap) {
-        dockEditingTarget = null;
-        applySavedDraftToBottomDock(retainedSnap);
-        pendingNewDockFlagged = retainedFlagged;
-        pendingNewDockKeepOpen = false;
-        lastRetainedEnterSaveSignature = computeDraftContentSignature(retainedSnap);
-        syncDockDraftIndicatorsUI();
-        syncDockFlagButtonUI();
-        syncDockKeepOpenButtonUI();
-        if (wasEnterSubmit) {
-          restoreEnterSubmitFocus(dockEntryForm);
-        }
-      } else {
-        setBottomDockNewMode(false);
-      }
+    } finally {
+      isRequestSaveInFlight = false;
+      if (btnDockSave) btnDockSave.disabled = false;
     }
   });
 }
